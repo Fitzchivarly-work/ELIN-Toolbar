@@ -199,3 +199,5 @@ Die Konvertierung:
 ## Lizenz
 
 Dieses Projekt steht unter der MIT-Lizenz. Details siehe `LICENSE`.
+--------------------------------------------------------------------
+Migration zu Git4Enterprise fertig
