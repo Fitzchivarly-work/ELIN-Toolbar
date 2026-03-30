@@ -18,7 +18,7 @@ export function initViewer(container) {
             getAccessToken: getAccessToken
         };
         Autodesk.Viewing.Initializer(options, function () {
-            const config = { extensions: ['ElinStampExtension', 'Autodesk.DocumentBrowser'] };
+            const config = { extensions: ['ElinStampExtension', 'ElinMarkupExtension', 'Autodesk.DocumentBrowser'] };
             const viewer = new Autodesk.Viewing.GuiViewer3D(container, config);
             viewer.start();
             viewer.setTheme('light-theme');

@@ -8,6 +8,13 @@ async function getJSON(url) {
     return resp.json();
 }
 
+function emitTreeContextChanged() {
+    const detail = window.ELIN_TREE_CTX && typeof window.ELIN_TREE_CTX === 'object'
+        ? { ...window.ELIN_TREE_CTX }
+        : {};
+    window.dispatchEvent(new CustomEvent('elin-tree-context-changed', { detail }));
+}
+
 function createTreeNode(id, text, icon, children = false) {
     return { id, text, children, itree: { icon } };
 }
@@ -68,6 +75,7 @@ export function initTree(selector, onSelectionChanged) {
             window.ELIN_TREE_CTX.hubId = tokens[1];
             window.ELIN_TREE_CTX.projectId = tokens[2];
             console.log('TREE DEBUG project selected:', { hubId: tokens[1], projectId: tokens[2] });
+            emitTreeContextChanged();
         }
 
         if (tokens[0] === 'item') {
@@ -76,12 +84,14 @@ export function initTree(selector, onSelectionChanged) {
             window.ELIN_TREE_CTX.projectId = tokens[2];
             window.ELIN_TREE_CTX.itemId = tokens[3];
             console.log('TREE DEBUG item selected:', { hubId: tokens[1], projectId: tokens[2], itemId: tokens[3] });
+            emitTreeContextChanged();
         }
 
         if (tokens[0] === 'version') {
             // version|<versionId>
             window.ELIN_TREE_CTX.versionId = tokens[1];
             console.log('TREE DEBUG version selected:', { ...window.ELIN_TREE_CTX });
+            emitTreeContextChanged();
             onSelectionChanged(tokens[1]);
         }
     });

@@ -236,6 +236,7 @@
       this._ignoreNextContainerClick = false;
       this._multiSelectMode = false;
       this._panelDragState = null;
+      this._issueSubtypeRequestSeq = 0;
 
       // Config
       this._baseSizePx = Number(this.options.baseSizePx) || 40;
@@ -253,6 +254,9 @@
         });
       };
       this._onKeyDownBound = (ev) => this._handleKeyDown(ev);
+      this._onTreeContextChangedBound = () => {
+        this._loadIssueSubtypeOptions();
+      };
       this._onContainerPointerDownCaptureBound = (ev) => this._handleContainerPointerDownCapture(ev);
       this._onContainerPointerUpCaptureBound = () => {
         if (this._ignoreNextContainerClick) this._ignoreNextContainerClick = false;
@@ -273,6 +277,7 @@
       window.addEventListener('keydown', this._onEscapeKeyBound);
       this.viewer.container.addEventListener('pointerup', this._onContainerPointerUpCaptureBound, true);
       window.addEventListener('keydown', this._onKeyDownBound, true);
+      window.addEventListener('elin-tree-context-changed', this._onTreeContextChangedBound);
 
       // Right click menu: keep Autodesk items and add ELIN items
       this.viewer.registerContextMenuCallback(this._ctxMenuId, (menu) => {
@@ -314,6 +319,7 @@
       if (this._onEscapeKeyBound) window.removeEventListener('keydown', this._onEscapeKeyBound);
       this.viewer.container.removeEventListener('pointerup', this._onContainerPointerUpCaptureBound, true);
       window.removeEventListener('keydown', this._onKeyDownBound, true);
+      window.removeEventListener('elin-tree-context-changed', this._onTreeContextChangedBound);
 
       this._clearSelection();
       this._clearAllStampsDom();
@@ -898,6 +904,9 @@
       });
 
       const textInput = panel.querySelector('[data-role="stamptext"]');
+      textInput.addEventListener('keydown', (ev) => {
+        ev.stopPropagation();
+      });
       textInput.addEventListener('input', () => {
         const v = String(textInput.value || '');
         for (const s of this._selected) {
@@ -1138,22 +1147,39 @@
     }
 
     async _loadIssueSubtypeOptions() {
+      const requestSeq = ++this._issueSubtypeRequestSeq;
       try {
-        const ctx = (window.ELIN_TREE_CTX && typeof window.ELIN_TREE_CTX === 'object') ? window.ELIN_TREE_CTX : {};
-        const hubId = ctx.hubId ? String(ctx.hubId).trim() : '';
-        const projectId = ctx.projectId ? String(ctx.projectId).trim() : '';
-        if (!hubId || !projectId) return;
+        const hubId = this._resolveHubId() || '';
+        const projectId = this._resolveProjectId() || '';
+        const sel = this._propsPanel ? this._propsPanel.querySelector('[data-role="issuetype"]') : null;
+
+        if (sel) {
+          sel.innerHTML = '<option value="">Lade aktive ACC Subtypes ...</option>';
+        }
+
+        if (!projectId) {
+          if (sel) {
+            sel.innerHTML = '<option value="">ACC Kontext wählen</option>';
+          }
+          return;
+        }
 
         let out = null;
-        const primaryUrl = `/api/hubs/${encodeURIComponent(hubId)}/projects/${encodeURIComponent(projectId)}/issuetypes`;
+        const primaryUrl = hubId
+          ? `/api/hubs/${encodeURIComponent(hubId)}/projects/${encodeURIComponent(projectId)}/issuetypes`
+          : '';
         const fallbackUrl = `/api/issues/types?projectId=${encodeURIComponent(projectId)}`;
 
-        let res = await fetch(primaryUrl, { cache: 'no-store' });
-        if (!res.ok) {
+        let res = null;
+        if (primaryUrl) {
+          res = await fetch(primaryUrl, { cache: 'no-store' });
+        }
+
+        if (!res || !res.ok) {
           console.warn('[ELIN] Hub/Projekt-Issue-Types Endpoint fehlgeschlagen, versuche Fallback.', {
             url: primaryUrl,
-            status: res.status,
-            statusText: res.statusText
+            status: res ? res.status : 'n/a',
+            statusText: res ? res.statusText : 'n/a'
           });
           res = await fetch(fallbackUrl, { cache: 'no-store' });
         }
@@ -1165,15 +1191,16 @@
             status: res.status,
             statusText: res.statusText
           });
-          if (this._propsPanel) {
-            const sel = this._propsPanel.querySelector('[data-role="issuetype"]');
-            if (sel) sel.innerHTML = '<option value="">ACC Subtypes konnten nicht geladen werden</option>';
-          }
+          if (sel) sel.innerHTML = '<option value="">ACC Subtypes konnten nicht geladen werden</option>';
           return;
         }
 
         out = await res.json();
-        if (!out || !Array.isArray(out.options) || out.options.length === 0) return;
+        if (requestSeq !== this._issueSubtypeRequestSeq) return;
+        if (!out || !Array.isArray(out.options) || out.options.length === 0) {
+          if (sel) sel.innerHTML = '<option value="">Keine aktiven ACC Subtypes gefunden</option>';
+          return;
+        }
 
         this._issueSubtypeOptions = out.options
           .filter((o) => o && o.value)
@@ -1191,14 +1218,11 @@
           this._defaultIssueSubtypeId = this._issueSubtypeOptions[0].value;
         }
 
-        if (this._propsPanel) {
-          const sel = this._propsPanel.querySelector('[data-role="issuetype"]');
-          if (sel) {
-            sel.innerHTML = this._issueSubtypeOptions
-              .map((o) => `<option value="${o.value}">${o.label}</option>`)
-              .join('');
-            sel.value = this._defaultIssueSubtypeId || this._issueSubtypeOptions[0].value;
-          }
+        if (sel) {
+          sel.innerHTML = this._issueSubtypeOptions
+            .map((o) => `<option value="${o.value}">${o.label}</option>`)
+            .join('');
+          sel.value = this._defaultIssueSubtypeId || this._issueSubtypeOptions[0].value;
         }
 
         for (const stamp of this._stamps) {
@@ -1347,6 +1371,10 @@
 
     // ----------------------------- Pointer / Keyboard handling -----------------------------
     _handleKeyDown(ev) {
+      if (this._isEditableKeyTarget(ev.target)) {
+        return;
+      }
+
       if (ev.key === 'Escape') {
         this._setPlacingMode(false);
         if (this._pickerPanel && this._pickerPanel.style.display !== 'none') this._togglePicker(false);
@@ -1359,6 +1387,15 @@
           this._deleteSelectedStamps();
         }
       }
+    }
+
+    _isEditableKeyTarget(target) {
+      const el = target && target.nodeType === 1 ? target : null;
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      const tag = String(el.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+      return !!safeClosest(el, 'input, textarea, select, [contenteditable="true"]');
     }
 
     _handleContainerPointerDownCapture(ev) {
