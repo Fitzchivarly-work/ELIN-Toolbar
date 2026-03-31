@@ -191,6 +191,7 @@
         const issueBtn = safeClosest(ev.target, 'button[data-action="to-issue"]');
         const markupBtn = safeClosest(ev.target, 'button[data-action="to-markup"]');
         const deleteBtn = safeClosest(ev.target, 'button[data-action="delete"]');
+        const header = safeClosest(ev.target, '.elin-markup-panel__header');
 
         if (closeBtn) {
           this._togglePanel(false);
@@ -218,6 +219,15 @@
         }
         if (deleteBtn) {
           this._deleteSelectedDrawings();
+          return;
+        }
+
+        // Minimieren/Maximieren bei Klick auf Header (außer Buttons)
+        if (header && !safeClosest(ev.target, 'button')) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          panel.classList.toggle('is-collapsed');
+          return;
         }
       });
 
@@ -286,6 +296,44 @@
           drawing.rotation = value;
         }, true);
       });
+
+      // Panel initial an eine feste Position setzen (wie die anderen Panels)
+      panel.style.position = 'fixed';
+      panel.style.top = '80px';
+      panel.style.left = 'auto';
+      panel.style.right = '40px';
+
+      // Drag-Logik für das Zeichnen-Panel (über Header)
+      const dragHandle = panel.querySelector('.elin-markup-panel__header');
+      if (dragHandle) {
+        let dragState = null;
+        dragHandle.style.cursor = 'grab';
+        dragHandle.addEventListener('pointerdown', (ev) => {
+          if (safeClosest(ev.target, 'button, input, select, textarea')) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          dragState = {
+            startX: ev.clientX,
+            startY: ev.clientY,
+            startLeft: panel.offsetLeft,
+            startTop: panel.offsetTop
+          };
+          dragHandle.style.cursor = 'grabbing';
+        });
+        window.addEventListener('pointermove', (ev) => {
+          if (!dragState) return;
+          const dx = ev.clientX - dragState.startX;
+          const dy = ev.clientY - dragState.startY;
+          panel.style.left = (dragState.startLeft + dx) + 'px';
+          panel.style.top = (dragState.startTop + dy) + 'px';
+          panel.style.right = 'auto';
+          panel.style.position = 'fixed';
+        });
+        window.addEventListener('pointerup', () => {
+          dragState = null;
+          dragHandle.style.cursor = 'grab';
+        });
+      }
 
       this.viewer.container.appendChild(panel);
       this._panel = panel;
@@ -390,6 +438,7 @@
       if (!this._panel) return;
       const open = (typeof forceOpen === 'boolean') ? forceOpen : (this._panel.style.display === 'none');
       this._panel.style.display = open ? 'block' : 'none';
+      if (this._launcherBtn) this._launcherBtn.style.display = open ? 'none' : '';
       if (open) {
         this._loadIssueSubtypeOptions().catch((e) => console.warn('[ELIN-MARKUP] subtype refresh failed', e));
       }

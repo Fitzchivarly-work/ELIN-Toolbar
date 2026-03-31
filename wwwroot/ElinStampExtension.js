@@ -1,4 +1,3 @@
-
 /* global Autodesk, THREE */
 /**
  * ELIN Stamp Extension
@@ -267,7 +266,8 @@
       this._injectStyles();
       this._createLauncherButton();
       this._createPickerPanel();
-      this._createPropertiesPanel();
+      this._createPropertiesPanel(); // Prüfungspanel direkt erzeugen (bleibt unsichtbar)
+      this._createPruefungLauncherButton();
 
       this.viewer.addEventListener(Autodesk.Viewing.CAMERA_CHANGE_EVENT, this._onCameraChange);
       this.viewer.addEventListener(Autodesk.Viewing.MODEL_ROOT_LOADED_EVENT, this._onModelLoaded);
@@ -583,6 +583,40 @@
       this._launcherBtn = btn;
     }
 
+    // ----------------------------- UI: Prüfung launcher button -----------------------------
+    _createPruefungLauncherButton() {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'elin-launcher-btn';
+      btn.textContent = 'ELIN Prüfung';
+      btn.title = 'Prüfungs-Panel öffnen';
+
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Toggle Sichtbarkeit
+        const isVisible = this._propsPanel && this._propsPanel.style.display !== 'none';
+        if (isVisible) {
+          this._propsPanel.style.display = 'none';
+          if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = '';
+        } else if (this._propsPanel) {
+          this._propsPanel.classList.remove('is-collapsed');
+          this._propsPanel.style.display = 'flex';
+          this._propsPanel.style.zIndex = 10010;
+          if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = 'none';
+        }
+      });
+
+      // Button oben links, unterhalb des Stempel-Buttons platzieren
+      btn.style.top = '50px';
+      btn.style.left = '10px';
+      btn.style.position = 'absolute';
+      btn.style.zIndex = 10011;
+
+      this.viewer.container.appendChild(btn);
+      this._pruefungLauncherBtn = btn;
+    }
+
     // ----------------------------- UI: picker panel -----------------------------
     _createPickerPanel() {
       const panel = document.createElement('div');
@@ -616,6 +650,7 @@
       panel.addEventListener('click', (ev) => {
         const closeBtn = safeClosest(ev.target, 'button[data-action="close"]');
         const reloadBtn = safeClosest(ev.target, 'button[data-action="reload"]');
+        const header = safeClosest(ev.target, '.elin-stamp-picker__header');
 
         if (closeBtn) {
           ev.preventDefault();
@@ -630,22 +665,79 @@
           this._library.loaded = false;
           this._library.error = null;
           this._ensureLibraryLoaded();
+          return;
+        }
+
+        // Minimieren/Maximieren bei Klick auf Header (außer Buttons)
+        if (header && !safeClosest(ev.target, 'button')) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          panel.classList.toggle('is-collapsed');
+          return;
         }
       });
 
       const search = panel.querySelector('[data-role="search"]');
       search.addEventListener('input', () => this._refreshLibraryUI());
 
+      // Panel initial an eine feste Position setzen (wie Prüfungspanel)
+      panel.style.position = 'fixed';
+      panel.style.top = '80px';
+      panel.style.left = 'auto';
+      panel.style.right = '40px';
+     
       this.viewer.container.appendChild(panel);
       this._pickerPanel = panel;
+      // Drag-Logik für das Stempel-Panel (über Header)
+      const dragHandle = panel.querySelector('.elin-stamp-picker__header');
+      if (dragHandle) {
+        let dragState = null;
+        dragHandle.style.cursor = 'grab';
+        dragHandle.addEventListener('pointerdown', (ev) => {
+          if (safeClosest(ev.target, 'button, input, select, textarea')) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          dragState = {
+            startX: ev.clientX,
+            startY: ev.clientY,
+            startLeft: panel.offsetLeft,
+            startTop: panel.offsetTop
+          };
+          dragHandle.style.cursor = 'grabbing';
+        });
+        window.addEventListener('pointermove', (ev) => {
+          if (!dragState) return;
+          const dx = ev.clientX - dragState.startX;
+          const dy = ev.clientY - dragState.startY;
+          panel.style.left = (dragState.startLeft + dx) + 'px';
+          panel.style.top = (dragState.startTop + dy) + 'px';
+          panel.style.right = 'auto';
+          panel.style.position = 'fixed';
+        });
+        window.addEventListener('pointerup', () => {
+          dragState = null;
+          dragHandle.style.cursor = 'grab';
+        });
+      }
     }
 
     _togglePicker(forceOpen) {
       if (!this._pickerPanel) return;
       const open = (typeof forceOpen === 'boolean') ? forceOpen : (this._pickerPanel.style.display === 'none');
       this._pickerPanel.style.display = open ? 'flex' : 'none';
+      if (this._launcherBtn) this._launcherBtn.style.display = open ? 'none' : '';
 
       if (open) {
+        // Always set picker panel to default position when opening
+        this._pickerPanel.style.position = 'fixed';
+        this._pickerPanel.style.top = '80px';
+        this._pickerPanel.style.left = 'auto';
+        this._pickerPanel.style.right = '40px';
+        // Debug-Log für Panel-Position
+        setTimeout(() => {
+          const rect = this._pickerPanel.getBoundingClientRect();
+          console.log('[ELIN DEBUG] PickerPanel style.left:', this._pickerPanel.style.left, 'offsetLeft:', this._pickerPanel.offsetLeft, 'getBoundingClientRect.left:', rect.left);
+        }, 100);
         const input = this._pickerPanel.querySelector('[data-role="search"]');
         if (input) input.focus();
         this._refreshLibraryUI();
@@ -745,14 +837,16 @@
     // ----------------------------- UI: properties panel -----------------------------
     _createPropertiesPanel() {
       const panel = document.createElement('div');
-      panel.className = 'elin-properties-panel';
-      panel.style.display = 'flex';
+      panel.className = 'elin-properties-panel is-collapsed';
+      panel.style.display = 'none';
 
       panel.innerHTML = `
         <div class="elin-properties-panel__header" data-role="paneldrag">
           <div class="elin-properties-panel__title">ELIN Prüfung</div>
-          <button class="elin-btn elin-btn--toggle" type="button" data-action="multiselect" aria-pressed="false">Mehrfachauswahl</button>
-          <button class="elin-btn elin-btn--ghost elin-panel-collapse-btn" type="button" data-action="collapse" title="Einklappen" aria-expanded="true">–</button>
+          <div class="elin-properties-panel__header-actions">
+            <button class="elin-btn elin-btn--toggle" type="button" data-action="multiselect" aria-pressed="false">Mehrfachauswahl</button>
+            <button class="elin-btn elin-btn--ghost" data-action="close">✕</button>
+          </div>
         </div>
         <div class="elin-properties-panel__content">
 
@@ -807,15 +901,21 @@
         const accBtn = safeClosest(ev.target, 'button[data-action="acc"]');
         const delBtn = safeClosest(ev.target, 'button[data-action="del"]');
         const multiBtn = safeClosest(ev.target, 'button[data-action="multiselect"]');
-        const collapseBtn = safeClosest(ev.target, 'button[data-action="collapse"]');
+        const closeBtn = safeClosest(ev.target, 'button[data-action="close"]');
+        const header = safeClosest(ev.target, '.elin-properties-panel__header');
 
-        if (collapseBtn) {
+        if (closeBtn) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          panel.style.display = 'none';
+          if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = '';
+          return;
+        }
+
+        if (header && !safeClosest(ev.target, 'button')) {
           ev.preventDefault();
           ev.stopPropagation();
           const isCollapsed = panel.classList.toggle('is-collapsed');
-          collapseBtn.textContent = isCollapsed ? '+' : '–';
-          collapseBtn.setAttribute('aria-expanded', String(!isCollapsed));
-          collapseBtn.title = isCollapsed ? 'Ausklappen' : 'Einklappen';
           return;
         }
 
@@ -1004,7 +1104,7 @@
         this._loadIssueSubtypeOptions();
       }
 
-      this._propsPanel.style.display = 'flex';
+      // Panel-Sichtbarkeit wird nur noch durch den Button gesteuert!
       this._propsPanel.querySelector('[data-role="selcount"]').textContent = String(this._selected.length);
 
       const accBtn = this._propsPanel.querySelector('button[data-action="acc"]');
@@ -2323,7 +2423,15 @@
         .elin-properties-panel__label { font-size: 11px; color: #666; }
         .elin-properties-panel__value { font-size: 12px; font-weight: 700; }
         .elin-properties-panel__actions { display: flex; gap: 8px; }
-        .elin-properties-panel__actions .elin-btn { flex: 1; }
+        .elin-properties-panel__actions .elin-btn {
+          flex: 1 1 0;
+          min-width: 0;
+          min-height: 36px;
+          height: 36px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
 
         .adsk-viewing-viewer .screen-mode-mask,
         .adsk-viewing-viewer [class*="loading-mask"],
