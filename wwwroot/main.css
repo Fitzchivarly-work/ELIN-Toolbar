@@ -97,6 +97,7 @@ body, html {
     background: rgba(255,255,255,0.14);
     color: #fff;
     padding: 0.35rem 0.8rem;
+    visibility: hidden;
 }
 
 #header .title {
