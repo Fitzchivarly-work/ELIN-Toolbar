@@ -1,6 +1,6 @@
 # ELIN Viewer Decisions (ADR)
 
-Stand: 2026-03-16
+Stand: 2026-04-01
 
 Dieses Dokument sammelt die bisher gemeinsam getroffenen Produkt- und Architekturentscheidungen.
 
@@ -197,6 +197,76 @@ Begruendung:
 
 Konsequenzen:
 - Aenderungen an Prioritaeten oder Architektur werden zuerst als ADR aktualisiert.
+
+---
+
+## ADR-010 - UI-Skelett im Header zentrieren und Aktionen kontextgebunden freischalten
+
+- Status: Accepted
+- Datum: 2026-04-01
+
+Kontext:
+- Die ELIN-Aktionen fuer Stempel, Zeichnen und Pruefung waren technisch vorhanden, aber im Viewer-Overlay verteilt.
+- Das fuehrte zu inkonsistenter Bedienung, Ueberlagerungen mit Header/Sidebar und schwacher Orientierung zwischen Navigation und Arbeitsaktionen.
+
+Entscheidung:
+- Die zentralen ELIN-Aktionsbuttons werden in den Header verschoben und dort mittig gruppiert.
+- Die Buttons bleiben unsichtbar, bis ein gueltiger Plan bzw. ein Viewer-Kontext erfolgreich geladen wurde.
+
+Begruendung:
+- Bessere Orientierung im UI: Navigation links, globale Viewer-Aktionen oben, Arbeitsflaeche rechts.
+- Geringeres Risiko fuer verdeckte oder verlorene Viewer-Buttons auf Desktop, Tablet und Telefon.
+
+Konsequenzen:
+- Header ist nun Teil des produktiven Arbeitsablaufs und muss responsive mitgetestet werden.
+- Viewer-Resize und Header-/Sidebar-Zustand muessen technisch gekoppelt bleiben.
+
+---
+
+## ADR-011 - Dragbare Panels werden an Arbeitsbereich statt an Layer-Maximierung gebunden
+
+- Status: Accepted
+- Datum: 2026-04-01
+
+Kontext:
+- Dragbare Panels konnten unter Header oder in die Sidebar geschoben werden und waren damit teilweise nicht mehr sauber schliessbar oder bedienbar.
+- Ein reines Anheben aller z-indices haette neue Ueberlagerungsprobleme erzeugt.
+
+Entscheidung:
+- Panels bleiben frei dragbar, werden aber auf den tatsaechlichen Arbeitsbereich begrenzt.
+- Die Begrenzung respektiert Header und sichtbare Sidebar als Sperrzonen.
+
+Begruendung:
+- Robuster als eine reine Layer-Erhoehung.
+- Verhindert unbedienbare Zustande ohne neue Konflikte mit globalen Header-Elementen.
+
+Konsequenzen:
+- Panel-Drag-Logik wird als gemeinsame Utility behandelt.
+- Layout-Regressionen muessen kuenftig gegen Desktop, Tablet und Telefon geprueft werden.
+
+---
+
+## ADR-012 - Git-Traceability ueber Branch fuer Problemstrang und Tag fuer Loesungsstand
+
+- Status: Accepted
+- Datum: 2026-04-01
+
+Kontext:
+- Mehrere parallele Entwicklungsstraenge existieren gleichzeitig fuer Tablet-UI, Stamps, Zeichnen und Hotfixes.
+- Ohne klare Referenz verlieren Reviews, Vergleiche und Rueckspruenge schnell den Zusammenhang zwischen Problem und Loesungsstand.
+
+Entscheidung:
+- Branches repraesentieren Problem- oder Entwicklungsstraenge.
+- Annotierte Tags markieren belastbare Loesungs- bzw. Integrationsstaende.
+- Fuehrungsdokumente referenzieren relevante Branches und Tags explizit.
+
+Begruendung:
+- Schnellere Rueckverfolgbarkeit technischer Entscheidungen.
+- Bessere Vergleichbarkeit von Stabilisierungs- oder Integrationsschritten.
+
+Konsequenzen:
+- Wichtige UI-/Workflow-Spruenge erhalten kuenftig einen expliziten Tag.
+- Progress- und Release-Dokumente werden um Git-Referenzen gepflegt.
 
 ---
 

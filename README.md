@@ -2,17 +2,21 @@
 
 ELIN Viewer ist eine Node.js-basierte Webanwendung für Autodesk Platform Services (APS) und Autodesk Construction Cloud (ACC). Die Anwendung kombiniert einen Modell- und Dokument-Viewer mit einer projektspezifischen Stempel-Erweiterung, über die Prüf- und Markierungssymbole in 2D- und 3D-Modellen platziert, gespeichert und als ACC Issues weiterverarbeitet werden können.
 
-Die Basis des Projekts stammt aus dem APS Hubs Browser, wurde aber funktional deutlich erweitert: Neben der Navigation durch Hubs, Projekte, Ordner und Versionen enthält das Projekt eine ELIN-spezifische Stempelbibliothek, serverseitige Persistenz und ACC-Issue-/Markup-Workflows.
+Die Basis des Projekts stammt aus dem APS Hubs Browser, wurde aber funktional deutlich erweitert: Neben der Navigation durch Hubs, Projekte, Ordner und Versionen enthält das Projekt eine ELIN-spezifische Stempelbibliothek, serverseitige Persistenz, Zeichen-/Markup-Workflows und eine responsive ELIN-Arbeitsoberflaeche fuer Desktop, Tablet und kleinere Displays.
 
 ## Funktionsumfang
 
 - Anmeldung über Autodesk OAuth (3-legged)
 - Navigation durch Hubs, Projekte, Ordner, Dateien und Versionen in ACC/BIM 360
 - Laden von 2D- und 3D-Modellen im Autodesk Viewer
+- Header-zentrierte ELIN-Aktionsbuttons fuer Stempel, Zeichnen und Pruefung
+- Desktop-faehiges Sidebar-Collapse und responsive Layout-Anpassung fuer Tablet/Telefon
 - ELIN Stamp Extension mit Stempelbibliothek aus `wwwroot/stamps.json`
 - Platzieren, Auswählen, Verschieben, Skalieren und Löschen von Stempeln
 - Mehrfachauswahl mit Bearbeitung gemeinsamer Eigenschaften
+- ELIN Markup Extension fuer Zeichnen/Markieren mit separatem Panel-Workflow
 - Serverseitige Persistenz der platzierten Stempel unter `data/stamps/`
+- Serverseitige Persistenz der Zeichnungen unter `data/drawings/`
 - Umwandlung ausgewählter Stempel in ACC Issues inklusive Pushpin-Verknüpfung
 - Optionales Schreiben zusätzlicher Container-Markups für unterstützte ACC-Tenants
 - Debug-Endpunkte für Build- und ACC-Issue-Kontext
@@ -23,16 +27,20 @@ Die Basis des Projekts stammt aus dem APS Hubs Browser, wurde aber funktional de
 
 - `wwwroot/index.html`: Einstiegspunkt der Anwendung
 - `wwwroot/main.js`: Login-Status, Responsive-Sidebar und Initialisierung
+- `wwwroot/elin-ui-utils.js`: gemeinsame UI-Helfer für Drag-Grenzen und Layoutverhalten
+- `wwwroot/elin-stamp-library.js`: ausgelagerter Loader für die Stempelbibliothek
 - `wwwroot/sidebar.js`: Baumansicht für Hubs, Projekte, Ordner, Items und Versionen
 - `wwwroot/viewer.js`: Initialisierung des Autodesk Viewers
 - `wwwroot/ElinStampExtension.js`: ELIN-spezifische Stempel- und ACC-Issue-Logik im Viewer
+- `wwwroot/ElinMarkupExtension.js`: ELIN-spezifische Zeichen-/Markup-Logik im Viewer
 - `wwwroot/stamps.json`: Stempeldefinitionen im SVG-/ACC-Markup-Format
 
 ### Backend
 
-- `server.js`: Express-Server, Persistenz, ACC-Issue-Integration, Markup-Logik und Debug-Routen
+- `server.js`: Express-Server, ACC-Issue-Integration, Markup-Logik und zentrale App-Komposition
 - `routes/auth.js`: Autodesk OAuth Login, Callback, Logout und Token-Refresh
 - `routes/hubs.js`: APIs für Hub-, Projekt-, Inhalts- und Versionsnavigation
+- `routes/storage.js`: dateibasierte Persistenz für Stempel, Zeichnungen und Build-Debug-Info
 - `services/aps.js`: APS Authentifizierung und Data-Management-Zugriffe
 - `config.js`: Umgebungsvariablen und OAuth-Scopes
 
@@ -105,10 +113,11 @@ http://localhost:3000
 1. Über `Login` mit dem Autodesk-Konto anmelden.
 2. In der linken Baumansicht Hub, Projekt, Ordner, Datei und gewünschte Version auswählen.
 3. Das Modell oder Dokument wird im Viewer geladen.
-4. In der ELIN Stamp Extension einen Stempel aus der Bibliothek auswählen.
-5. Stempel im Modell platzieren und bei Bedarf Farbe, Text, Typ oder Größe anpassen.
-6. Stempel werden serverseitig gespeichert und beim erneuten Laden des gleichen Kontexts wiederhergestellt.
-7. Ausgewählte Stempel können als ACC Issues an den Server gesendet werden.
+4. Nach erfolgreichem Laden erscheinen die ELIN-Aktionsbuttons zentral im Header.
+5. In `ELIN Stempel` einen Stempel aus der Bibliothek auswählen oder in `ELIN Zeichnen` eine Markierung erzeugen.
+6. Stempel oder Zeichnungen im Modell platzieren und bei Bedarf Eigenschaften anpassen.
+7. Stempel und Zeichnungen werden serverseitig gespeichert und beim erneuten Laden des gleichen Kontexts wiederhergestellt.
+8. Ausgewählte Stempel können als ACC Issues an den Server gesendet werden.
 
 Wichtig: Für das Erstellen von ACC Issues muss ein gültiger Projektkontext aus der Sidebar vorhanden sein. Die Anwendung verwendet `hubId`, `projectId`, `itemId` und `versionId` aus der aktuellen Auswahl.
 
@@ -129,6 +138,8 @@ Wichtig: Für das Erstellen von ACC Issues muss ein gültiger Projektkontext aus
 
 - `POST /api/stamps/save`: Stempelzustand für einen Kontext speichern
 - `GET /api/stamps/load`: gespeicherte Stempel laden
+- `POST /api/drawings/save`: Zeichnungszustand für einen Kontext speichern
+- `GET /api/drawings/load`: gespeicherte Zeichnungen laden
 - `GET /api/issues/types`: aktive ACC-Issue-Subtypes über Projekt-ID laden
 - `GET /api/hubs/:hubId/projects/:projectId/issuetypes`: aktive ACC-Issue-Subtypes im Hub-/Projektkontext laden
 - `POST /api/issues/create`: ausgewählte Stempel in ACC Issues umwandeln
@@ -173,14 +184,19 @@ Die Konvertierung:
 |-- server.js
 |-- routes/
 |   |-- auth.js
+|   |-- storage.js
 |   `-- hubs.js
 |-- services/
 |   `-- aps.js
 |-- data/
+|   |-- drawings/
 |   `-- stamps/
 |-- Stempeln/
 |-- wwwroot/
 |   |-- ElinStampExtension.js
+|   |-- ElinMarkupExtension.js
+|   |-- elin-stamp-library.js
+|   |-- elin-ui-utils.js
 |   |-- index.html
 |   |-- main.css
 |   |-- main.js
@@ -195,6 +211,17 @@ Die Konvertierung:
 - Die Qualität und Sichtbarkeit von 2D-Pushpins hängt vom jeweiligen ACC-Tenant und dessen Markup-Unterstützung ab.
 - Wenn für ein Projekt keine aktiven Issue-Subtypes verfügbar sind, können keine ACC Issues erstellt werden.
 - Die Stempelablage ist dateibasiert und lokal an dieses Deployment gebunden.
+- Die neue Header-/Sidebar-UI ist technisch responsive, aber Endvalidierung auf allen Zielgeraeten steht noch aus.
+
+## Kompakte Release-Historie
+
+| Referenz | Datum | Inhalt |
+|----------|-------|--------|
+| `milestone-2026-03-10-central-stamp-storage` | 2026-03-10 | Zentrale dateibasierte Stempelpersistenz |
+| `milestone-2026-03-10-pretest` | 2026-03-10 | Pre-Test-Checkpoint fuer Stamp- und Persistenzstand |
+| `milestone-2026-03-16-tablet-ui-readme` | 2026-03-16 | Tablet-UI-Phase 1 und Dokumentationsausbau |
+| `pre-draw-markup-integration-2026-03-20` | 2026-03-20 | Vor Draw-/Markup-Integration stabilisierter Zwischenstand |
+| `ui-skellet-fertig` | 2026-04-01 | UI-Skelett fertig: Header-Aktionen, Sidebar-Collapse, Panel-Grenzen, Viewer-Resize, erste Entkopplung |
 
 ## Lizenz
 

@@ -1,10 +1,10 @@
 # ELIN Viewer - Progress Control
 
-Stand: 2026-03-16
+Stand: 2026-04-01
 
 ## Executive Summary
 
-Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung auf die Kernfunktionalität. Phase 1 der Tablet-UI und einer aktualisierten Dokumentation wurde abgeschlossen (Meilenstein `milestone-2026-03-16-tablet-ui-readme`). Die nächste Priorität liegt auf stabiler PDF-Erzeugung und ACC-Integration.
+Der ELIN Viewer befindet sich weiterhin in der **NOW-Phase**, hat aber mit dem UI-Skelett einen wichtigen Integrationsschritt abgeschlossen. Der aktuelle Stand auf Branch `feature/zeichenwerkzeug-integration-v1` ist als Tag `ui-skellet-fertig` referenziert und umfasst Header-zentrierte ELIN-Aktionsbuttons, desktop-faehige Sidebar-Collapse-Logik, responsive Viewer-Resize-Behandlung sowie konsistentes Panel-Verhalten fuer Stempel-, Pruefungs- und Zeichen-Workflows. Die naechste Prioritaet bleibt PDF-Erzeugung und Output/Distribution, waehrend die UI-Basis nun deutlich belastbarer ist.
 
 ---
 
@@ -14,9 +14,9 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 | Epic | Status | Completion | Nächster Schritt |
 |------|--------|------------|------------------|
-| Epic 1: Viewer Core | 🟡 In Progress | 85% | Session/Token-Stabilität final testen, Error-Handling vervollständigen |
-| Epic 2: Markup & Stamps | 🟢 Stable | 95% | Serverseitige Persistenz finalisieren, Lasttest durchführen |
-| Epic 3: Mobile / UX / Tablet | 🟢 Stable | 90% | Tablet-Workflow endnutzer-validieren |
+| Epic 1: Viewer Core | 🟡 In Progress | 88% | Session/Token-Stabilität final testen, Error-Handling vervollständigen |
+| Epic 2: Markup & Stamps | 🟢 Stable | 96% | Serverseitige Persistenz und ACC-Flows unter Last validieren |
+| Epic 3: Mobile / UX / Tablet | 🟢 Stable | 95% | Header-/Sidebar-/Panel-Workflow auf Zielgeraeten endnutzer-validieren |
 | Epic 4: Output & Distribution | 🔴 Not Started | 0% | PDF-Engine evaluieren, Design festlegen |
 
 ### NEXT-Phase (1-3 Monate) - Planung
@@ -51,6 +51,29 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 | `milestone-2026-03-16-tablet-ui-readme` | 2026-03-16 | Tablet UI Fixes + dokumentation (README, Roadmap, Epics) | 078f364 |
 | `milestone-2026-03-10-pretest` | 2026-03-10 | Pre-Test Checkpoint für Stamps und Persistenz | (älter) |
 | `milestone-2026-03-10-central-stamp-storage` | 2026-03-10 | Zentrale Stamp-Ablage eingeführt | (älter) |
+| `ui-skellet-fertig` | 2026-04-01 | UI-Skelett fertig: Header-Buttons, responsive Sidebar, Panel-Drag-Grenzen, Viewer-Resize, erste Frontend/Backend-Entkopplung | bfaf855 |
+
+### Aktive Arbeitslinie
+
+- Branch: `feature/zeichenwerkzeug-integration-v1`
+- Head-Commit: `bfaf855`
+- Letzter Integrationsschritt davor: `74bf522`
+- Ziel des Branches: UI-Skelett fertigstellen und Zeichen-/Panel-/Layout-Verhalten fuer 2D/3D-Arbeitsablaeufe konsolidieren
+
+### Git-Issues, Branches und Loesungs-Tags
+
+| Thema / Problemfeld | Branch | Loesung / aktueller Stand | Tag / Referenz |
+|---------------------|--------|----------------------------|----------------|
+| 2D-Stamp-/ACC-Issue-Stabilisierung | `feature/stamps-dropdown-search` | Strikte Kontext- und Payload-Validierung, robuste Logging- und Fallback-Pfade fuer ACC-Issues | Branch-Head `50999ce` |
+| Tablet-UI und fruehe Bedienfixes | `feature/tablet-ui-fixes` | Tablet-Launcher-/Panel-Verhalten, Sicherheitsdokumentation, UI-Basis fuer Touch | `pre-draw-markup-integration-2026-03-20`, `milestone-2026-03-16-tablet-ui-readme` |
+| Zeichnen/Markieren parallel zur Stamp-Integration | `feature/zeichnen-markieren-parallel-v1` | Vorbereitende README-/Integrationsarbeiten fuer parallele Zeichen-Workflows | Branch-Head `3117066` |
+| UI-Skelett und Layout-Konsolidierung | `feature/zeichenwerkzeug-integration-v1` | Header-zentrierte ELIN-Buttons, versteckte Aktionen bis Modell-Load, Sidebar-Collapse, Panel-Begrenzungen, Viewer-Resize, Route-/Utility-Extraktion | `ui-skellet-fertig` |
+| Hotfix fuer v0.7.0 Verhalten | `hotfix-from-v0.7.0` | Wiederherstellung einzelner Escape-/Launcher-Verhalten fuer bestehende Releases | Branch-Head `31f3e94` |
+
+Interpretation:
+- Branches dokumentieren den jeweiligen Problem- oder Entwicklungsstrang.
+- Tags markieren belastbare Loesungs- oder Integrationsstaende.
+- Fuer Reviews und Vergleiche sollte primär von Tag zu Tag bzw. von Branch-Head zu letztem Loesungstag verglichen werden.
 
 ### Geplante Releases
 
@@ -116,9 +139,10 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 ### Mittere Priorität
 3. **Session-Ablauf bei langen Feldarbeiten**: OAuth-Token können auf Baustelle ohne Netz ausgehen. Lösungsansatz: Epic D Offline-Queue mit Retry beim Reconnect.
 4. **PDF-Library-Wahl**: Keine PDF-Engine bislang gewählt. Blocker für Epic 4 Start. Action: Evaluation pdfkit, pdf-lib, html2pdf etc.
+5. **Responsive Endvalidierung der neuen Header-UI**: Header-Aktionsgruppe und Viewer-Resize wurden technisch stabilisiert, aber noch nicht gegen alle Zielgeraete endnutzer-validiert.
 
 ### Backlog / Gering
-5. **Performance bei 1000+ Stamps**: Große Stempel-Sammlungen können UI verlangsamen (Edge Case). Geplant für Post-Release-Optimization.
+6. **Performance bei 1000+ Stamps**: Große Stempel-Sammlungen können UI verlangsamen (Edge Case). Geplant für Post-Release-Optimization.
 
 ---
 
@@ -130,22 +154,27 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 2. 🔵 **PDF-Engine evaluiert und entschieden**
    - Scope: Vergleich pdfkit vs. pdf-lib für Baustellen-Anforderungen
    - Owner: Tech Lead
-   - Target: 2026-03-30
+   - Target: offen, ueberfaellig seit 2026-03-30
    
-3. 🔵 **Epic 4 Design & Prototyp**
+3. ✅ **UI-Skelett fuer Viewer-Arbeitsflaeche fertiggestellt**
+   - Scope: Header-zentrierte Aktionsbuttons, responsive Sidebar, Viewer-Resize, Panel-Grenzen, Panel-/Launcher-Konsistenz
+   - Owner: Frontend Dev
+   - Status: DONE (`ui-skellet-fertig`)
+
+4. 🔵 **Epic 4 Design & Prototyp**
    - Scope: Wireframes für PDF-Export, ACC-Upload-Flow, Mail-Dialog
    - Owner: Frontend Dev + UX
-   - Target: 2026-03-31
+   - Target: offen, ueberfaellig seit 2026-03-31
    
-4. 🔵 **Querschnitts-Epic A: ACC-Projektvorlage Draft**
+5. 🔵 **Querschnitts-Epic A: ACC-Projektvorlage Draft**
    - Scope: Rollen- und Ablagestruktur definieren
    - Owner: Product/Tech Lead
-   - Target: 2026-03-23
+   - Target: offen, ueberfaellig seit 2026-03-23
    
-5. 🔵 **Epic 1 Final Test & Stabilisierung**
+6. 🔵 **Epic 1 Final Test & Stabilisierung**
    - Scope: Session-Token-Refresh reproduzierbar testen, Error-Paths validieren
    - Owner: QA / DEV
-   - Target: 2026-03-30
+   - Target: offen, ueberfaellig seit 2026-03-30
 
 ---
 
@@ -153,6 +182,7 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 | Datum | Ereignis |
 |-------|----------|
+| 2026-04-01 | Tag `ui-skellet-fertig`: UI-Skelett abgeschlossen (Header-Aktionen, Sidebar-Collapse, Panel-Drag-Grenzen, Viewer-Resize, Utility-/Route-Extraktion) |
 | 2026-03-16 | Meilenstein `milestone-2026-03-16-tablet-ui-readme`: Tablet UI Phase 1 + Dokumentation (README, Roadmap, Epics) abgeschlossen |
 | 2026-03-12 | Phase 1 Tablet UI Fixes merged (Sidebar, Panel-Drag, Media-Queries angepasst) |
 | 2026-03-10 | Pre-Test und zentrale Stamp-Speicherung stabilisiert |
@@ -162,5 +192,5 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 ## Nächste Review
 
-- **Nächstes Planning**: 2026-03-30
-- **Nächster Meilenstein Target**: 2026-05-xx (Release 2 mit PDF + Versionierung)
+- **Nächstes Planning**: 2026-04-xx
+- **Nächster Meilenstein Target**: nach `ui-skellet-fertig` nun PDF-/Output-Prototyp mit belastbarer Exportentscheidung

@@ -1,6 +1,6 @@
 # ELIN Viewer Teststrategie
 
-Stand: 2026-03-16
+Stand: 2026-04-01
 Primaere Quelle: QA_Volltest_Checkliste.csv
 
 ## Ziel
@@ -12,6 +12,7 @@ Diese Teststrategie ueberfuehrt die bestehende Volltest-Checkliste in einen repr
 Die aktuelle Volltest-Checkliste umfasst 20 Testfaelle (T01-T20) in diesen Bereichen:
 
 - Basis und Bedienung (Stempel platzieren, Panel, Farbe, Liniendicke)
+- Header-/Layout-Bedienung (Header-Aktionen, Sidebar-Collapse, Viewer-Flaechenanpassung)
 - Geometrie und Darstellung (Rotation, Text-Rotation, Text-Rahmen)
 - Interaktion (Text-Drag, Multi-Select, Relative Lage)
 - Persistenz und Kontext (Reload, Modellwechsel)
@@ -32,6 +33,8 @@ Pflicht vor jeder Freigabe:
 ### 2) Smoke-Tests (pro Build)
 
 Minimalset fuer schnelle Build-Freigabe:
+- Header-Aktionsbuttons bleiben vor Modell-Load verborgen und erscheinen nach erfolgreichem Load
+- Sidebar-Collapse veraendert Viewer-Flaeche ohne graue Restbereiche
 - T01 Stempel platzieren
 - T02 Eigenschaften anzeigen
 - T13 Persistenz Reload
@@ -44,6 +47,7 @@ Ziel:
 ### 3) Regressions-Tests (pro Milestone)
 
 Vollstaendiger Durchlauf T01-T20 mit Fokus auf:
+- Header-/Sidebar-/Viewer-Resize-Verhalten auf Desktop, Tablet und Telefon
 - Bedienbarkeit 2D
 - Persistenz pro Modellkontext
 - ACC-Endpunkte und Fehlerrueckmeldungen
@@ -54,6 +58,7 @@ Vollstaendiger Durchlauf T01-T20 mit Fokus auf:
 Leichtgewichtige NFR-Pruefung je Meilenstein:
 - Performance-Schnelltest T18 (30-50 Stempel)
 - Basis-Stabilitaet bei Session/Netzfehlern (T17)
+- Responsive Reflow-Test bei Fensterbreitenwechsel und Sidebar-Umschaltung
 
 ## Priorisierung der Testfaelle
 
@@ -82,7 +87,7 @@ Regel:
 
 - Epic 1 (Viewer Core): T17, Teile von T13/T14
 - Epic 2 (Markup & Stamps): T01-T13, T18
-- Epic 3 (Mobile/UX/Tablet): T02, T09, T10, T12 (zusaetzlich Tablet-spezifische Durchfuehrung)
+- Epic 3 (Mobile/UX/Tablet): T02, T09, T10, T12 plus Header-/Sidebar-/Responsive-Regression
 - Epic 4 (Output & Distribution): nach Erweiterung um PDF/Upload/Versand um neue Testfaelle ergaenzen
 - Epic 5 (Versionierung): T14 als Ausgangspunkt, spaeter Versionsvergleich erweitern
 - Epic 6 (Issues): T15, T16, T17
@@ -93,6 +98,7 @@ Regel:
 Mindestumfang je Testlauf:
 
 - Browser: aktuelles Chrome (Pflicht), Edge (Soll)
+- Viewports: Desktop, Tablet-Breite, Telefon-Breite
 - Viewer-Kontext: 2D-Dokument und 3D-Modell
 - ACC: gueltiges Projekt mit aktivem Issue-Type/Subtype
 - Benutzerrolle: Berechtigung fuer Lesen, Markieren und Issue-Erstellung
@@ -104,6 +110,7 @@ Mindestumfang je Testlauf:
 - Build ist deployt und ueber URL erreichbar.
 - Login mit Testnutzer funktioniert.
 - Referenzprojekt und Referenzdatei fuer 2D/3D sind bekannt.
+- Header-Aktionsbuttons sind vor dem Modell-Load unsichtbar.
 - Offene BLOCKER aus vorigem Lauf sind behoben oder bewusst als BLOCKED dokumentiert.
 
 ### Waehren des Laufs
@@ -117,6 +124,7 @@ Mindestumfang je Testlauf:
 Freigabe nur, wenn:
 - Kein BLOCKER offen.
 - Alle kritischen Testfaelle OK.
+- Viewer-Flaeche reagiert sauber auf Sidebar-Collapse und Viewport-Wechsel.
 - Fuer verbleibende HOCH/MITTEL/NIEDRIG liegt Risikoentscheidung vor.
 
 ## Defect-Management
@@ -155,6 +163,7 @@ Die bestehende Datei ist eine starke Basis. Fuer kommende Epics bitte ergaenzen:
 3. Versionierungsvergleich und Kontexttreue bei Blattwechsel (Epic 5)
 4. Offline-Queue, Reconnect-Sync, Konfliktaufloesung (Epic D)
 5. Tablet-spezifische Touch-Regressionen je Hauptworkflow (Epic 3)
+6. Header-Aktionsgruppe, Sidebar-Collapse und Panel-Grenzen als eigene Regression-Suite
 
 ## Referenz
 
