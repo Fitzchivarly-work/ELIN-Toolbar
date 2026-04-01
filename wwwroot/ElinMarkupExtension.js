@@ -2,6 +2,8 @@
 (function () {
   'use strict';
 
+  const elinUi = window.ELIN_UI || {};
+
   const MARKUP_TOOL_DEFS = [
     { id: 'arrow', label: 'Pfeil', ctor: 'EditModeArrow' },
     { id: 'freehand', label: 'Freihand', ctor: 'EditModeFreehand' },
@@ -13,18 +15,20 @@
   const MIN_MARKUP_SCALE = 0.25;
   const MAX_MARKUP_SCALE = 6;
 
-  function clamp(v, min, max) {
+  const clamp = elinUi.clamp || function (v, min, max) {
     return Math.max(min, Math.min(max, v));
-  }
+  };
 
   function uid() {
     return 'drawing-' + Date.now().toString(36) + '-' + Math.random().toString(16).slice(2);
   }
 
-  function safeClosest(el, sel) {
+  const safeClosest = elinUi.safeClosest || function (el, sel) {
     if (!el || !el.closest) return null;
     return el.closest(sel);
-  }
+  };
+
+  const bindFloatingPanelDrag = elinUi.bindFloatingPanelDrag || function () { return function () {}; };
 
   function normalizeStorageUrn(rawUrn) {
     return String(rawUrn || '')
@@ -115,9 +119,12 @@
     }
 
     _createLauncherButton() {
+      const host = document.getElementById('header-actions');
+      if (!host) return;
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'elin-markup-launcher-btn';
+      btn.className = 'header-btn elin-header-tool-btn elin-markup-launcher-btn';
       btn.textContent = 'ELIN Zeichnen';
       btn.title = 'Zeichnen/Markieren öffnen';
       btn.addEventListener('click', (ev) => {
@@ -125,7 +132,7 @@
         ev.stopPropagation();
         this._togglePanel();
       });
-      this.viewer.container.appendChild(btn);
+      host.appendChild(btn);
       this._launcherBtn = btn;
     }
 
@@ -304,36 +311,11 @@
       panel.style.right = '40px';
 
       // Drag-Logik für das Zeichnen-Panel (über Header)
-      const dragHandle = panel.querySelector('.elin-markup-panel__header');
-      if (dragHandle) {
-        let dragState = null;
-        dragHandle.style.cursor = 'grab';
-        dragHandle.addEventListener('pointerdown', (ev) => {
-          if (safeClosest(ev.target, 'button, input, select, textarea')) return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          dragState = {
-            startX: ev.clientX,
-            startY: ev.clientY,
-            startLeft: panel.offsetLeft,
-            startTop: panel.offsetTop
-          };
-          dragHandle.style.cursor = 'grabbing';
-        });
-        window.addEventListener('pointermove', (ev) => {
-          if (!dragState) return;
-          const dx = ev.clientX - dragState.startX;
-          const dy = ev.clientY - dragState.startY;
-          panel.style.left = (dragState.startLeft + dx) + 'px';
-          panel.style.top = (dragState.startTop + dy) + 'px';
-          panel.style.right = 'auto';
-          panel.style.position = 'fixed';
-        });
-        window.addEventListener('pointerup', () => {
-          dragState = null;
-          dragHandle.style.cursor = 'grab';
-        });
-      }
+      bindFloatingPanelDrag(panel, panel.querySelector('.elin-markup-panel__header'), {
+        constrainToViewport: true,
+        avoidTopSelector: '#header',
+        avoidLeftSelector: '#sidebar'
+      });
 
       this.viewer.container.appendChild(panel);
       this._panel = panel;
@@ -1027,17 +1009,8 @@
         .elin-range { width: 100%; }
 
         .elin-markup-launcher-btn {
-          position: absolute;
-          top: 10px;
-          left: 120px;
-          z-index: 10002;
-          border: 1px solid #c7c7c7;
-          background: #ffffff;
-          border-radius: 8px;
-          padding: 7px 10px;
-          font-size: 12px;
-          cursor: pointer;
-          box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+          position: static;
+          z-index: auto;
         }
 
         .elin-markup-panel {
@@ -1124,10 +1097,6 @@
         }
 
         @media (max-width: 1400px) {
-          .elin-markup-launcher-btn {
-            top: 64px;
-          }
-
           .elin-markup-panel {
             left: 10px;
             right: auto;

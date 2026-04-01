@@ -29,7 +29,11 @@ export function initViewer(container) {
 
 export function loadModel(viewer, urn) {
     const documentId = urn.startsWith('urn:') ? urn : 'urn:' + urn;
-    Autodesk.Viewing.Document.load(documentId, (doc) => {
-        viewer.loadDocumentNode(doc, doc.getRoot().getDefaultGeometry());
+    return new Promise((resolve, reject) => {
+        Autodesk.Viewing.Document.load(documentId, (doc) => {
+            Promise.resolve(viewer.loadDocumentNode(doc, doc.getRoot().getDefaultGeometry()))
+                .then((result) => resolve(result))
+                .catch(reject);
+        }, reject);
     });
 }

@@ -1,28 +1,13 @@
 const express = require('express');
 const session = require('cookie-session');
-const fs = require('fs');
 const path = require('path');
 const { PORT, SERVER_SESSION_SECRET } = require('./config.js');
+const createStorageRouter = require('./routes/storage.js');
 const SERVER_BUILD = '2026-03-04-2d-markup-stable';
 const ACC_MARKUPS_POST_URL = process.env.ACC_MARKUPS_POST_URL || '';
 const MARKUPS_UNAVAILABLE_CACHE = new Set();
 const STAMPS_DATA_DIR = path.join(__dirname, 'data', 'stamps');
 const DRAWINGS_DATA_DIR = path.join(__dirname, 'data', 'drawings');
-
-function storageKeyToFileName(key) {
-    const normalized = String(key || '').trim();
-    if (!normalized) return '';
-    const encoded = Buffer.from(normalized, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-    return `${encoded}.json`;
-}
-
-async function ensureStampsDataDir() {
-    await fs.promises.mkdir(STAMPS_DATA_DIR, { recursive: true });
-}
-
-async function ensureDrawingsDataDir() {
-    await fs.promises.mkdir(DRAWINGS_DATA_DIR, { recursive: true });
-}
 
 function parseBooleanFlag(value, fallback = false) {
     if (value === undefined || value === null || String(value).trim() === '') return fallback;
@@ -804,107 +789,10 @@ app.use(express.json());
 
 app.use(require('./routes/auth.js'));
 app.use(require('./routes/hubs.js'));
-
-app.post('/api/stamps/save', async (req, res) => {
-    try {
-        const key = String(req.body && req.body.key ? req.body.key : '').trim();
-        const stamps = req.body && (req.body.stamps || req.body.payload);
-        if (!key) return res.status(400).json({ success: false, message: 'key fehlt.' });
-        if (!Array.isArray(stamps)) return res.status(400).json({ success: false, message: 'stamps muss ein Array sein.' });
-
-        const fileName = storageKeyToFileName(key);
-        if (!fileName) return res.status(400).json({ success: false, message: 'ungueltiger key.' });
-
-        await ensureStampsDataDir();
-        const filePath = path.join(STAMPS_DATA_DIR, fileName);
-        const payload = {
-            key,
-            updatedAt: new Date().toISOString(),
-            stamps
-        };
-        await fs.promises.writeFile(filePath, JSON.stringify(payload, null, 2), 'utf8');
-
-        res.json({ success: true, key, count: stamps.length });
-    } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-app.get('/api/stamps/load', async (req, res) => {
-    try {
-        const key = String(req.query && req.query.key ? req.query.key : '').trim();
-        if (!key) return res.status(400).json({ success: false, message: 'key fehlt.' });
-
-        const fileName = storageKeyToFileName(key);
-        if (!fileName) return res.status(400).json({ success: false, message: 'ungueltiger key.' });
-
-        await ensureStampsDataDir();
-        const filePath = path.join(STAMPS_DATA_DIR, fileName);
-
-        if (!fs.existsSync(filePath)) {
-            return res.json({ success: true, key, stamps: [] });
-        }
-
-        const raw = await fs.promises.readFile(filePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        const stamps = Array.isArray(parsed && parsed.stamps) ? parsed.stamps : [];
-        res.json({ success: true, key, stamps });
-    } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-app.post('/api/drawings/save', async (req, res) => {
-    try {
-        const key = String(req.body && req.body.key ? req.body.key : '').trim();
-        const drawings = req.body && (req.body.drawings || req.body.payload);
-        if (!key) return res.status(400).json({ success: false, message: 'key fehlt.' });
-        if (!Array.isArray(drawings)) return res.status(400).json({ success: false, message: 'drawings muss ein Array sein.' });
-
-        const fileName = storageKeyToFileName(key);
-        if (!fileName) return res.status(400).json({ success: false, message: 'ungueltiger key.' });
-
-        await ensureDrawingsDataDir();
-        const filePath = path.join(DRAWINGS_DATA_DIR, fileName);
-        const payload = {
-            key,
-            updatedAt: new Date().toISOString(),
-            drawings
-        };
-        await fs.promises.writeFile(filePath, JSON.stringify(payload, null, 2), 'utf8');
-
-        res.json({ success: true, key, count: drawings.length });
-    } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-app.get('/api/drawings/load', async (req, res) => {
-    try {
-        const key = String(req.query && req.query.key ? req.query.key : '').trim();
-        if (!key) return res.status(400).json({ success: false, message: 'key fehlt.' });
-
-        const fileName = storageKeyToFileName(key);
-        if (!fileName) return res.status(400).json({ success: false, message: 'ungueltiger key.' });
-
-        await ensureDrawingsDataDir();
-        const filePath = path.join(DRAWINGS_DATA_DIR, fileName);
-
-        if (!fs.existsSync(filePath)) {
-            return res.json({ success: true, key, drawings: [] });
-        }
-
-        const raw = await fs.promises.readFile(filePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        const drawings = Array.isArray(parsed && parsed.drawings) ? parsed.drawings : [];
-        res.json({ success: true, key, drawings });
-    } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-app.get('/api/debug/build', (req, res) => {
-    res.json({
+app.use(createStorageRouter({
+    stampsDir: STAMPS_DATA_DIR,
+    drawingsDir: DRAWINGS_DATA_DIR,
+    getBuildInfo: () => ({
         build: SERVER_BUILD,
         port: PORT,
         flags: {
@@ -914,8 +802,8 @@ app.get('/api/debug/build', (req, res) => {
             ISSUE_2D_LINKED_DOC_TYPE,
             RUNTIME_PREFERRED_2D_LINKED_DOC_TYPE
         }
-    });
-});
+    })
+}));
 app.get('/api/debug/types', async (req, res) => {
     const token = req.session.internal_token;
     const projectId = normalizeProjectId(req.query.projectId);

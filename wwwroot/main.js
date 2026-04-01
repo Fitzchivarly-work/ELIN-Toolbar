@@ -4,27 +4,82 @@ import { initTree } from './sidebar.js';
 const login = document.getElementById('login');
 const sidebarToggle = document.getElementById('sidebar-toggle');
 const body = document.body;
+const preview = document.getElementById('preview');
+const headerActions = document.getElementById('header-actions');
+let activeViewer = null;
+let previewResizeObserver = null;
+let resizeTimer = null;
 
 function isTabletLayout() {
     return window.matchMedia('(max-width: 1400px)').matches;
 }
 
+function setHeaderToolsVisible(visible) {
+    if (!headerActions) return;
+    headerActions.classList.toggle('is-hidden', !visible);
+    headerActions.setAttribute('aria-hidden', String(!visible));
+}
+
+function scheduleViewerResize() {
+    if (!activeViewer) return;
+
+    window.requestAnimationFrame(() => {
+        try {
+            activeViewer.resize();
+        } catch (err) {
+            console.warn('Viewer resize failed during animation frame:', err);
+        }
+    });
+
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+        if (!activeViewer) return;
+        try {
+            activeViewer.resize();
+        } catch (err) {
+            console.warn('Viewer resize failed after layout settle:', err);
+        }
+    }, 320);
+}
+
+function attachViewerResizeHandling(viewer) {
+    activeViewer = viewer;
+
+    if (previewResizeObserver) {
+        previewResizeObserver.disconnect();
+        previewResizeObserver = null;
+    }
+
+    if (typeof ResizeObserver === 'function' && preview) {
+        previewResizeObserver = new ResizeObserver(() => {
+            scheduleViewerResize();
+        });
+        previewResizeObserver.observe(preview);
+    }
+
+    scheduleViewerResize();
+}
+
 function syncSidebarState() {
+    const collapsed = body.classList.contains('sidebar-collapsed');
+
     if (isTabletLayout()) {
         body.classList.add('tablet-layout');
-        if (!body.classList.contains('sidebar-open')) {
+        if (!body.classList.contains('sidebar-open') && !collapsed) {
             body.classList.add('sidebar-collapsed');
         }
     } else {
         body.classList.remove('tablet-layout');
-        body.classList.remove('sidebar-collapsed');
-        body.classList.add('sidebar-open');
     }
+
+    body.classList.toggle('sidebar-open', !body.classList.contains('sidebar-collapsed'));
 
     if (sidebarToggle) {
         const expanded = !body.classList.contains('sidebar-collapsed');
         sidebarToggle.setAttribute('aria-expanded', String(expanded));
     }
+
+    scheduleViewerResize();
 }
 
 if (sidebarToggle) {
@@ -37,6 +92,7 @@ if (sidebarToggle) {
 
 window.addEventListener('resize', syncSidebarState);
 syncSidebarState();
+setHeaderToolsVisible(false);
 
 try {
     const resp = await fetch('/api/auth/profile');
@@ -53,14 +109,25 @@ try {
                 document.body.removeChild(iframe);
             };
         }
-        const viewer = await initViewer(document.getElementById('preview'));
+        const viewer = await initViewer(preview);
+        attachViewerResizeHandling(viewer);
         initTree('#tree', (id) => {
+            setHeaderToolsVisible(false);
             if (isTabletLayout()) {
                 body.classList.add('sidebar-collapsed');
                 body.classList.remove('sidebar-open');
                 syncSidebarState();
             }
-            loadModel(viewer, Autodesk.Viewing.toUrlSafeBase64(id));
+            loadModel(viewer, Autodesk.Viewing.toUrlSafeBase64(id))
+                .then(() => {
+                    setHeaderToolsVisible(true);
+                    scheduleViewerResize();
+                })
+                .catch((err) => {
+                    console.error('Model load failed:', err);
+                    setHeaderToolsVisible(false);
+                    alert('Plan konnte nicht geladen werden. Details in der Konsole.');
+                });
         });
     } else {
         login.innerText = 'Login';

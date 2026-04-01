@@ -15,21 +15,29 @@
 (function () {
   'use strict';
 
+  const elinUi = window.ELIN_UI || {};
+  const StampLibrary = window.ELIN_StampLibrary;
   const USE_2D_VECTOR_PIN = !!(window.ELIN_FLAGS && window.ELIN_FLAGS.USE_2D_VECTOR_PIN);
   const DEFAULT_STAMP_COLOR = '#C00000';
   const DEFAULT_STROKE_WIDTH = 15;
 
+  if (!StampLibrary) {
+    throw new Error('ELIN_StampLibrary fehlt. Bitte Script-Reihenfolge in index.html prüfen.');
+  }
+
   // ----------------------------- Small utilities -----------------------------
-  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+  const clamp = elinUi.clamp || function (v, min, max) { return Math.max(min, Math.min(max, v)); };
 
   function uid() {
     return 'stamp-' + Date.now().toString(36) + '-' + Math.random().toString(16).slice(2);
   }
 
-  function safeClosest(el, sel) {
+  const safeClosest = elinUi.safeClosest || function (el, sel) {
     if (!el || !el.closest) return null;
     return el.closest(sel);
-  }
+  };
+
+  const bindFloatingPanelDrag = elinUi.bindFloatingPanelDrag || function () { return function () {}; };
 
   function vecToPlain(v) {
     return { x: Number(v.x) || 0, y: Number(v.y) || 0, z: (typeof v.z === 'number' ? v.z : 0) };
@@ -75,138 +83,6 @@
     return decodedUrl;
   }
 
-  // ----------------------------- Stamp definition loader -----------------------------
-  class StampLibrary {
-    constructor(url) {
-      const raw = String(url || '/stamps.json').trim();
-      this.url = raw.startsWith('/') ? raw : `/${raw}`;
-      this.loaded = false;
-      this.error = null;
-      this.map = new Map(); // key -> { key, label, viewBox, svg, accMarkupSvg, width, height }
-      this.list = []; // array of defs sorted by key
-    }
-
-    async load() {
-      this.loaded = false;
-      this.error = null;
-      this.map.clear();
-      this.list = [];
-
-      try {
-        const cacheBustedUrl = this._withCacheBuster(this.url);
-        const res = await fetch(cacheBustedUrl, { cache: 'no-store' });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} ${res.statusText} beim Laden von ${cacheBustedUrl}`);
-        }
-
-        let json;
-        try {
-          json = await res.json();
-        } catch (parseErr) {
-          console.error('[ELIN] stamps.json JSON Parse Error', {
-            url: cacheBustedUrl,
-            message: parseErr && parseErr.message ? parseErr.message : String(parseErr)
-          });
-          throw new Error(`JSON Parse Error in ${cacheBustedUrl}: ${parseErr.message || parseErr}`);
-        }
-
-        const addDef = (key, def) => {
-          if (!key || !def) return;
-
-          const normalized = this._normalizeSvgDefinition(def);
-          if (!normalized) {
-            console.warn(`[ELIN] Ungueltige Stamp-Definition uebersprungen: ${key}`);
-            return;
-          }
-
-          this.map.set(String(key), {
-            key: String(key),
-            label: def.label || '',
-            viewBox: normalized.viewBox,
-            svg: normalized.svg,
-            accMarkupSvg: normalized.accMarkupSvg,
-            width: normalized.width,
-            height: normalized.height
-          });
-        };
-
-        if (Array.isArray(json)) {
-          for (const item of json) addDef(item && (item.key || item.id), item);
-        } else if (json && typeof json === 'object') {
-          Object.keys(json).forEach((key) => addDef(key, json[key]));
-        } else {
-          throw new Error('stamps.json hat kein gültiges Format (Objekt oder Array erwartet).');
-        }
-
-        this.list = Array.from(this.map.values()).sort((a, b) => a.key.localeCompare(b.key));
-        this.loaded = true;
-      } catch (e) {
-        this.error = e;
-        this.loaded = false;
-        console.error('[ELIN] stamps.json konnte nicht geladen werden', {
-          url: this.url,
-          message: e && e.message ? e.message : String(e)
-        });
-      }
-      return this.loaded;
-    }
-
-    _withCacheBuster(url) {
-      const sep = String(url).includes('?') ? '&' : '?';
-      return `${url}${sep}v=${Date.now()}`;
-    }
-
-    _normalizeSvgDefinition(def) {
-      const rawViewBox = typeof def.viewBox === 'string' ? def.viewBox.trim() : '';
-      const rawSvg = typeof def.svg === 'string' ? def.svg.trim() : '';
-      const rawAccMarkupSvg = typeof def.accMarkupSvg === 'string' ? def.accMarkupSvg.trim() : '';
-
-      const svgParts = this._extractSvgParts(rawSvg || rawAccMarkupSvg);
-      const viewBox = rawViewBox || svgParts.viewBox || '';
-      const svg = svgParts.innerSvg || '';
-
-      if (!viewBox || !svg) return null;
-
-      const accMarkupSvg = rawAccMarkupSvg || `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${svg}</svg>`;
-      const width = Number(def.width) || 0;
-      const height = Number(def.height) || 0;
-
-      return { viewBox, svg, accMarkupSvg, width, height };
-    }
-
-    _extractSvgParts(svgText) {
-      const text = typeof svgText === 'string' ? svgText.trim() : '';
-      if (!text) return { viewBox: '', innerSvg: '' };
-
-      const svgTagMatch = text.match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/i);
-      if (!svgTagMatch) {
-        return { viewBox: '', innerSvg: text };
-      }
-
-      const attrs = svgTagMatch[1] || '';
-      const innerSvg = (svgTagMatch[2] || '').trim();
-      const viewBoxMatch = attrs.match(/viewBox\s*=\s*["']([^"']+)["']/i);
-      const viewBox = viewBoxMatch ? String(viewBoxMatch[1]).trim() : '';
-      return { viewBox, innerSvg };
-    }
-
-    get(key) { return this.map.get(String(key)) || null; }
-
-    search(query, limit) {
-      const max = Number.isFinite(limit) ? limit : 120;
-      const q = (query || '').trim().toLowerCase();
-      if (!q) return this.list.slice(0, max);
-
-      const out = [];
-      for (const d of this.list) {
-        const hay = (d.key + ' ' + (d.label || '')).toLowerCase();
-        if (hay.includes(q)) out.push(d);
-        if (out.length >= max) break;
-      }
-      return out;
-    }
-  }
-
   // ----------------------------- Main Extension -----------------------------
   class ElinStampExtension extends Autodesk.Viewing.Extension {
     constructor(viewer, options) {
@@ -230,11 +106,11 @@
       this._pickerPanel = null;
       this._propsPanel = null;
       this._launcherBtn = null;
+      this._pruefungLauncherBtn = null;
       this._styleEl = null;
       this._libraryLoading = false;
       this._ignoreNextContainerClick = false;
       this._multiSelectMode = false;
-      this._panelDragState = null;
       this._issueSubtypeRequestSeq = 0;
 
       // Config
@@ -558,9 +434,12 @@
 
     // ----------------------------- UI: launcher button -----------------------------
     _createLauncherButton() {
+      const host = document.getElementById('header-actions');
+      if (!host) return;
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'elin-launcher-btn';
+      btn.className = 'header-btn elin-header-tool-btn elin-launcher-btn';
       btn.textContent = 'ELIN Stempel';
       btn.title = 'Stempel-Bibliothek öffnen';
 
@@ -579,42 +458,48 @@
         this._ensureLibraryLoaded();
       });
 
-      this.viewer.container.appendChild(btn);
+      host.appendChild(btn);
       this._launcherBtn = btn;
     }
 
     // ----------------------------- UI: Prüfung launcher button -----------------------------
     _createPruefungLauncherButton() {
+      const host = document.getElementById('header-actions');
+      if (!host) return;
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'elin-launcher-btn';
+      btn.className = 'header-btn elin-header-tool-btn elin-launcher-btn';
       btn.textContent = 'ELIN Prüfung';
       btn.title = 'Prüfungs-Panel öffnen';
 
       btn.addEventListener('click', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        // Toggle Sichtbarkeit
-        const isVisible = this._propsPanel && this._propsPanel.style.display !== 'none';
-        if (isVisible) {
-          this._propsPanel.style.display = 'none';
-          if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = '';
-        } else if (this._propsPanel) {
-          this._propsPanel.classList.remove('is-collapsed');
-          this._propsPanel.style.display = 'flex';
-          this._propsPanel.style.zIndex = 10010;
-          if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = 'none';
-        }
+        this._togglePropertiesPanel();
       });
 
-      // Button oben links, unterhalb des Stempel-Buttons platzieren
-      btn.style.top = '50px';
-      btn.style.left = '10px';
-      btn.style.position = 'absolute';
-      btn.style.zIndex = 10011;
-
-      this.viewer.container.appendChild(btn);
+      host.appendChild(btn);
       this._pruefungLauncherBtn = btn;
+    }
+
+    _togglePropertiesPanel(forceOpen) {
+      if (!this._propsPanel) return;
+
+      const open = (typeof forceOpen === 'boolean') ? forceOpen : (this._propsPanel.style.display === 'none');
+      this._propsPanel.style.display = open ? 'flex' : 'none';
+      this._propsPanel.style.zIndex = open ? '10010' : '';
+      if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = open ? 'none' : '';
+
+      if (open) {
+        this._propsPanel.classList.remove('is-collapsed');
+        if (this._propsPanel.style.left === '' && this._propsPanel.style.right === '') {
+          this._propsPanel.style.position = 'fixed';
+          this._propsPanel.style.top = '80px';
+          this._propsPanel.style.left = 'auto';
+          this._propsPanel.style.right = '40px';
+        }
+      }
     }
 
     // ----------------------------- UI: picker panel -----------------------------
@@ -689,36 +574,11 @@
       this.viewer.container.appendChild(panel);
       this._pickerPanel = panel;
       // Drag-Logik für das Stempel-Panel (über Header)
-      const dragHandle = panel.querySelector('.elin-stamp-picker__header');
-      if (dragHandle) {
-        let dragState = null;
-        dragHandle.style.cursor = 'grab';
-        dragHandle.addEventListener('pointerdown', (ev) => {
-          if (safeClosest(ev.target, 'button, input, select, textarea')) return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          dragState = {
-            startX: ev.clientX,
-            startY: ev.clientY,
-            startLeft: panel.offsetLeft,
-            startTop: panel.offsetTop
-          };
-          dragHandle.style.cursor = 'grabbing';
-        });
-        window.addEventListener('pointermove', (ev) => {
-          if (!dragState) return;
-          const dx = ev.clientX - dragState.startX;
-          const dy = ev.clientY - dragState.startY;
-          panel.style.left = (dragState.startLeft + dx) + 'px';
-          panel.style.top = (dragState.startTop + dy) + 'px';
-          panel.style.right = 'auto';
-          panel.style.position = 'fixed';
-        });
-        window.addEventListener('pointerup', () => {
-          dragState = null;
-          dragHandle.style.cursor = 'grab';
-        });
-      }
+      bindFloatingPanelDrag(panel, panel.querySelector('.elin-stamp-picker__header'), {
+        constrainToViewport: true,
+        avoidTopSelector: '#header',
+        avoidLeftSelector: '#sidebar'
+      });
     }
 
     _togglePicker(forceOpen) {
@@ -907,8 +767,7 @@
         if (closeBtn) {
           ev.preventDefault();
           ev.stopPropagation();
-          panel.style.display = 'none';
-          if (this._pruefungLauncherBtn) this._pruefungLauncherBtn.style.display = '';
+          this._togglePropertiesPanel(false);
           return;
         }
 
@@ -943,44 +802,16 @@
         }
       });
 
-      const dragHandle = panel.querySelector('[data-role="paneldrag"]');
-      dragHandle.addEventListener('pointerdown', (ev) => {
-        if (safeClosest(ev.target, 'button, input, select, textarea')) return;
-        ev.preventDefault();
-        ev.stopPropagation();
+  panel.style.position = 'fixed';
+  panel.style.top = '80px';
+  panel.style.left = 'auto';
+  panel.style.right = '40px';
 
-        const startLeft = panel.offsetLeft;
-        const startTop = panel.offsetTop;
-        panel.style.left = startLeft + 'px';
-        panel.style.top = startTop + 'px';
-        panel.style.right = 'auto';
-
-        this._panelDragState = {
-          startClientX: ev.clientX,
-          startClientY: ev.clientY,
-          startLeft: startLeft,
-          startTop: startTop
-        };
-
-        const onMove = (mv) => {
-          if (!this._panelDragState) return;
-          const dx = mv.clientX - this._panelDragState.startClientX;
-          const dy = mv.clientY - this._panelDragState.startClientY;
-          const nextLeft = clamp(this._panelDragState.startLeft + dx, 8, Math.max(8, window.innerWidth - panel.offsetWidth - 8));
-          const nextTop = clamp(this._panelDragState.startTop + dy, 8, Math.max(8, window.innerHeight - panel.offsetHeight - 8));
-          panel.style.left = `${nextLeft}px`;
-          panel.style.top = `${nextTop}px`;
-        };
-
-        const onUp = () => {
-          this._panelDragState = null;
-          window.removeEventListener('pointermove', onMove, true);
-          window.removeEventListener('pointerup', onUp, true);
-        };
-
-        window.addEventListener('pointermove', onMove, true);
-        window.addEventListener('pointerup', onUp, true);
-      }, true);
+      bindFloatingPanelDrag(panel, panel.querySelector('[data-role="paneldrag"]'), {
+        constrainToViewport: true,
+        avoidTopSelector: '#header',
+        avoidLeftSelector: '#sidebar'
+      });
 
       const issueTypeSel = panel.querySelector('[data-role="issuetype"]');
       issueTypeSel.innerHTML = '<option value="">Lade aktive ACC Subtypes ...</option>';
@@ -2208,22 +2039,13 @@
         .elin-range { width: 100%; }
 
         .elin-launcher-btn {
-          position: absolute;
-          top: 10px;
-          left: 10px;
-          z-index: 10002;
-          border: 1px solid #c7c7c7;
-          background: #ffffff;
-          border-radius: 8px;
-          padding: 7px 10px;
-          font-size: 12px;
-          cursor: pointer;
-          box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+          position: static;
+          z-index: auto;
         }
-        .elin-launcher-btn:hover { background: #f5f5f5; }
+        .elin-launcher-btn:hover { background: rgba(255,255,255,0.2); }
         .elin-launcher-btn.is-placing {
-          border-color: #0096ff;
-          box-shadow: 0 0 0 3px rgba(0,150,255,0.15), 0 4px 16px rgba(0,0,0,0.12);
+          border-color: rgba(255,255,255,0.7);
+          box-shadow: 0 0 0 3px rgba(255,255,255,0.14);
         }
 
         /* Stamp overlay */
@@ -2450,9 +2272,6 @@
             width: min(360px, calc(100vw - 20px));
           }
 
-          .elin-launcher-btn {
-            top: 64px;
-          }
         }
       `;
       document.head.appendChild(style);
