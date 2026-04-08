@@ -273,6 +273,7 @@
       if (this._pickerPanel) { this._pickerPanel.remove(); this._pickerPanel = null; }
       if (this._propsPanel) { this._propsPanel.remove(); this._propsPanel = null; }
       if (this._launcherBtn) { this._launcherBtn.remove(); this._launcherBtn = null; }
+      if (this._pruefungLauncherBtn) { this._pruefungLauncherBtn.remove(); this._pruefungLauncherBtn = null; }
       if (this._styleEl) { this._styleEl.remove(); this._styleEl = null; }
 
       if (this.viewer && this.viewer.canvas) this.viewer.canvas.style.cursor = 'default';
@@ -741,7 +742,11 @@
       const host = document.getElementById('header-actions');
       if (!host) return;
 
+      const existing = document.getElementById('elin-stamp-launcher-btn');
+      if (existing) existing.remove();
+
       const btn = document.createElement('button');
+      btn.id = 'elin-stamp-launcher-btn';
       btn.type = 'button';
       btn.className = 'header-btn elin-header-tool-btn elin-launcher-btn';
       btn.textContent = 'ELIN Stempel';
@@ -771,7 +776,11 @@
       const host = document.getElementById('header-actions');
       if (!host) return;
 
+      const existing = document.getElementById('elin-pruefung-launcher-btn');
+      if (existing) existing.remove();
+
       const btn = document.createElement('button');
+      btn.id = 'elin-pruefung-launcher-btn';
       btn.type = 'button';
       btn.className = 'header-btn elin-header-tool-btn elin-launcher-btn';
       btn.textContent = 'ELIN Prüfung';
@@ -2158,8 +2167,8 @@
         this._lastCompleteTreeCtx = { ...mergedCtx };
       }
 
-      const selectedHubId = mergedCtx.hubId;
-      const selectedProjectId = mergedCtx.projectId;
+      const selectedHubId = mergedCtx.hubId || this._resolveHubId() || '';
+      const selectedProjectId = mergedCtx.projectId || this._resolveProjectId() || '';
       const ctxItemId = mergedCtx.itemId;
       const ctxVersionId = mergedCtx.versionId;
 

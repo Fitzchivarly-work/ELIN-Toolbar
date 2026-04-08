@@ -42,7 +42,7 @@ async function getContents(hubId, projectId, folderId = null) {
 
 async function getVersions(hubId, projectId, itemId) {
     const versions = await getJSON(`/api/hubs/${hubId}/projects/${projectId}/contents/${itemId}/versions`);
-    return versions.map(version => createTreeNode(`version|${version.id}`, version.name, 'icon-version'));
+    return versions.map(version => createTreeNode(`version|${hubId}|${projectId}|${itemId}|${version.id}`, version.name, 'icon-version'));
 }
 
 export function initTree(selector, onSelectionChanged) {
@@ -88,11 +88,14 @@ export function initTree(selector, onSelectionChanged) {
         }
 
         if (tokens[0] === 'version') {
-            // version|<versionId>
-            window.ELIN_TREE_CTX.versionId = tokens[1];
+            // version|<hubId>|<projectId>|<itemId>|<versionId>
+            if (tokens[1]) window.ELIN_TREE_CTX.hubId = tokens[1];
+            if (tokens[2]) window.ELIN_TREE_CTX.projectId = tokens[2];
+            if (tokens[3]) window.ELIN_TREE_CTX.itemId = tokens[3];
+            window.ELIN_TREE_CTX.versionId = tokens[4] || '';
             console.log('TREE DEBUG version selected:', { ...window.ELIN_TREE_CTX });
             emitTreeContextChanged();
-            onSelectionChanged(tokens[1]);
+            onSelectionChanged(tokens[4]);
         }
     });
     return new InspireTreeDOM(tree, { target: selector });
