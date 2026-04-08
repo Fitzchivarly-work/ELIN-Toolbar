@@ -17,7 +17,7 @@ async function ensureDataDir(dirPath) {
     await fs.promises.mkdir(dirPath, { recursive: true });
 }
 
-async function saveCollection({ dirPath, key, collectionName, items }) {
+async function saveCollection({ dirPath, key, collectionName, items, extraData }) {
     const fileName = storageKeyToFileName(key);
     if (!fileName) {
         return { ok: false, status: 400, body: { success: false, message: 'ungueltiger key.' } };
@@ -31,11 +31,17 @@ async function saveCollection({ dirPath, key, collectionName, items }) {
         [collectionName]: items
     };
 
+    if (extraData && typeof extraData === 'object') {
+        for (const [extraKey, extraValue] of Object.entries(extraData)) {
+            payload[extraKey] = extraValue;
+        }
+    }
+
     await fs.promises.writeFile(filePath, JSON.stringify(payload, null, 2), 'utf8');
     return { ok: true, body: { success: true, key, count: items.length } };
 }
 
-async function loadCollection({ dirPath, key, collectionName }) {
+async function loadCollection({ dirPath, key, collectionName, extraKeys }) {
     const fileName = storageKeyToFileName(key);
     if (!fileName) {
         return { ok: false, status: 400, body: { success: false, message: 'ungueltiger key.' } };
@@ -50,7 +56,18 @@ async function loadCollection({ dirPath, key, collectionName }) {
     const raw = await fs.promises.readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     const items = Array.isArray(parsed && parsed[collectionName]) ? parsed[collectionName] : [];
-    return { ok: true, body: { success: true, key, [collectionName]: items } };
+    const body = { success: true, key, [collectionName]: items };
+
+    if (Array.isArray(extraKeys)) {
+        for (const extraKey of extraKeys) {
+            if (!extraKey) continue;
+            body[extraKey] = parsed && Object.prototype.hasOwnProperty.call(parsed, extraKey)
+                ? parsed[extraKey]
+                : undefined;
+        }
+    }
+
+    return { ok: true, body };
 }
 
 module.exports = function createStorageRouter({ stampsDir, drawingsDir, getBuildInfo }) {
@@ -63,11 +80,16 @@ module.exports = function createStorageRouter({ stampsDir, drawingsDir, getBuild
             if (!key) return res.status(400).json({ success: false, message: 'key fehlt.' });
             if (!Array.isArray(stamps)) return res.status(400).json({ success: false, message: 'stamps muss ein Array sein.' });
 
+            const drawingCounters = req.body && req.body.drawingCounters && typeof req.body.drawingCounters === 'object'
+                ? req.body.drawingCounters
+                : undefined;
+
             const result = await saveCollection({
                 dirPath: stampsDir,
                 key,
                 collectionName: 'stamps',
-                items: stamps
+                items: stamps,
+                extraData: { drawingCounters }
             });
             if (!result.ok) return res.status(result.status).json(result.body);
             res.json(result.body);
@@ -81,7 +103,12 @@ module.exports = function createStorageRouter({ stampsDir, drawingsDir, getBuild
             const key = String(req.query && req.query.key ? req.query.key : '').trim();
             if (!key) return res.status(400).json({ success: false, message: 'key fehlt.' });
 
-            const result = await loadCollection({ dirPath: stampsDir, key, collectionName: 'stamps' });
+            const result = await loadCollection({
+                dirPath: stampsDir,
+                key,
+                collectionName: 'stamps',
+                extraKeys: ['drawingCounters']
+            });
             if (!result.ok) return res.status(result.status).json(result.body);
             res.json(result.body);
         } catch (err) {

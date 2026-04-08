@@ -83,6 +83,75 @@
     return decodedUrl;
   }
 
+  /**
+   * Extract a tight SVG viewBox from <markup_element> metadata when getBBox fails.
+   * Works for text markups whose clip-path prevents reliable DOM measurement.
+   */
+  function _markupElementMetaViewBox(svgText) {
+    try {
+      const m = String(svgText || '').match(/<markup_element\b([^>]*)>/i);
+      if (!m) return null;
+      const attrs = m[1];
+      const posMatch = attrs.match(/\bposition="([^"]+)"/i);
+      const sizeMatch = attrs.match(/\bsize="([^"]+)"/i);
+      if (!posMatch || !sizeMatch) return null;
+      const pos = posMatch[1].trim().split(/\s+/).map(Number);
+      const sz = sizeMatch[1].trim().split(/\s+/).map(Number);
+      if (pos.length < 2 || sz.length < 2) return null;
+      const [cx, cy] = pos;
+      const [w, h] = sz;
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || !(w > 0) || !(h > 0)) return null;
+      /* Generous vertical padding: text glyphs extend above/below the logical line height */
+      const padX = Math.max(w * 0.15, 1e-6);
+      const padY = Math.max(h * 2.0, w * 0.05, 1e-6);
+      return viewBoxToString({ x: cx - w / 2 - padX, y: cy - h / 2 - padY, width: w + 2 * padX, height: h + 2 * padY });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function emptyDrawingCounters() {
+    return {
+      arrow: 0,
+      freehand: 0,
+      rectangle: 0,
+      cloud: 0,
+      text: 0
+    };
+  }
+
+  function parseViewBoxString(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    const parts = raw.split(/[\s,]+/).map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null;
+    return { x: parts[0], y: parts[1], width: parts[2], height: parts[3] };
+  }
+
+  function viewBoxToString(box) {
+    if (!box) return '0 0 1 1';
+    return `${box.x} ${box.y} ${box.width} ${box.height}`;
+  }
+
+  function getAspectFitSize(maxSize, width, height, minSize) {
+    const safeMax = Math.max(1, Number(maxSize) || 40);
+    const safeMin = Math.max(1, Number(minSize) || 8);
+    const w = Math.max(1e-6, Number(width) || 1);
+    const h = Math.max(1e-6, Number(height) || 1);
+
+    if (w >= h) {
+      return {
+        width: safeMax,
+        height: Math.max(safeMin, safeMax * (h / w))
+      };
+    }
+
+    return {
+      width: Math.max(safeMin, safeMax * (w / h)),
+      height: safeMax
+    };
+  }
+
   // ----------------------------- Main Extension -----------------------------
   class ElinStampExtension extends Autodesk.Viewing.Extension {
     constructor(viewer, options) {
@@ -112,6 +181,7 @@
       this._ignoreNextContainerClick = false;
       this._multiSelectMode = false;
       this._issueSubtypeRequestSeq = 0;
+      this._drawingCounters = emptyDrawingCounters();
 
       // Config
       this._baseSizePx = Number(this.options.baseSizePx) || 40;
@@ -388,25 +458,222 @@
 
     _rerenderAllStampSvgs() {
       for (const s of this._stamps) {
-        const def = this._library.get(s.stampKey);
-        s.label = def ? (def.label || '') : (s.label || '');
+        if (s.sourceType === 'drawing') {
+          s.label = s.label || ('Zeichnung: ' + (s.drawingToolId || 'Markierung'));
+        } else {
+          const def = this._library.get(s.stampKey);
+          s.label = def ? (def.label || '') : (s.label || '');
+        }
         this._refreshStampHtml(s);
       }
     }
 
-    _applyStampStyle(svgText, stampColor, strokeWidth) {
+    _normalizeDrawingCounters(raw) {
+      const base = emptyDrawingCounters();
+      const src = (raw && typeof raw === 'object') ? raw : {};
+      for (const key of Object.keys(base)) {
+        const value = Number(src[key]);
+        base[key] = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+      }
+      return base;
+    }
+
+    _inferDrawingCountersFromStamps(stamps) {
+      const counters = emptyDrawingCounters();
+      const list = Array.isArray(stamps) ? stamps : [];
+
+      for (const stamp of list) {
+        if (!stamp || stamp.sourceType !== 'drawing') continue;
+        const toolId = String(stamp.drawingToolId || '').trim();
+        if (!Object.prototype.hasOwnProperty.call(counters, toolId)) continue;
+
+        const label = String(stamp.label || '').trim();
+        const match = label.match(/(\d+)\s*$/);
+        const index = match ? parseInt(match[1], 10) : 0;
+        if (Number.isFinite(index) && index > counters[toolId]) {
+          counters[toolId] = index;
+        }
+      }
+
+      return counters;
+    }
+
+    getDrawingCounters() {
+      return { ...this._drawingCounters };
+    }
+
+    setDrawingCounters(counters, save) {
+      this._drawingCounters = this._normalizeDrawingCounters(counters);
+      if (save) this._saveStampsToServer();
+    }
+
+    _measureDrawingViewBox(svgText, fallbackViewBox) {
+      const src = String(svgText || '').trim();
+      if (!src) return String(fallbackViewBox || '0 0 1 1');
+
+      /* Strip clip-path attributes before DOM measurement so getBBox() returns the actual
+         glyph extents. MarkupsCore uses clip-path to restrict the editing hit-area which
+         creates a tiny clip window that breaks measurement for text markups. */
+      const strippedSrc = src.replace(/\s*clip-path="[^"]*"/gi, '');
+
+      let parsed;
+      try {
+        parsed = new DOMParser().parseFromString(strippedSrc, 'image/svg+xml');
+      } catch (_) {
+        return String(fallbackViewBox || '0 0 1 1');
+      }
+
+      const root = parsed && parsed.documentElement;
+      if (!root || String(root.nodeName || '').toLowerCase() === 'parsererror') {
+        return String(fallbackViewBox || '0 0 1 1');
+      }
+
+      const tempSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      for (const attr of Array.from(root.attributes || [])) {
+        if (attr && attr.name) tempSvg.setAttribute(attr.name, attr.value);
+      }
+
+      if (!tempSvg.getAttribute('viewBox')) {
+        const fallback = parseViewBoxString(fallbackViewBox);
+        if (fallback) tempSvg.setAttribute('viewBox', viewBoxToString(fallback));
+      }
+
+      tempSvg.style.position = 'absolute';
+      tempSvg.style.left = '-10000px';
+      tempSvg.style.top = '-10000px';
+      tempSvg.style.width = '1000px';
+      tempSvg.style.height = '1000px';
+      tempSvg.style.visibility = 'hidden';
+      tempSvg.style.pointerEvents = 'none';
+      tempSvg.style.overflow = 'visible';
+
+      const topLevelGraphics = [];
+      for (const child of Array.from(root.childNodes || [])) {
+        const clone = document.importNode(child, true);
+        tempSvg.appendChild(clone);
+        if (clone.nodeType === 1) {
+          const tag = String(clone.nodeName || '').toLowerCase();
+          if (!['metadata', 'defs', 'clippath', 'title', 'desc', 'style'].includes(tag)) {
+            topLevelGraphics.push(clone);
+          }
+        }
+      }
+
+      document.body.appendChild(tempSvg);
+      try {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        let maxStroke = 0;
+
+        for (const node of topLevelGraphics) {
+          if (!node || typeof node.getBBox !== 'function') continue;
+          let box;
+          try {
+            box = node.getBBox();
+          } catch (_) {
+            continue;
+          }
+          if (!box || !Number.isFinite(box.x) || !Number.isFinite(box.y) || !Number.isFinite(box.width) || !Number.isFinite(box.height)) continue;
+
+          minX = Math.min(minX, box.x);
+          minY = Math.min(minY, box.y);
+          maxX = Math.max(maxX, box.x + box.width);
+          maxY = Math.max(maxY, box.y + box.height);
+
+          const stroked = node.querySelectorAll ? node.querySelectorAll('[stroke-width]') : [];
+          const ownStroke = Number(node.getAttribute && node.getAttribute('stroke-width'));
+          if (Number.isFinite(ownStroke)) maxStroke = Math.max(maxStroke, ownStroke);
+          for (const el of Array.from(stroked || [])) {
+            const sw = Number(el.getAttribute('stroke-width'));
+            if (Number.isFinite(sw)) maxStroke = Math.max(maxStroke, sw);
+          }
+        }
+
+        if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+           /* Even with clip-path stripped getBBox can fail for text (off-screen fonts, etc.).
+             Fall back to parsing position+size from <markup_element> metadata. */
+           const metaVb = _markupElementMetaViewBox(src);
+           if (metaVb) return metaVb;
+           return String(fallbackViewBox || tempSvg.getAttribute('viewBox') || '0 0 1 1');
+        }
+
+        const width = Math.max(1e-6, maxX - minX);
+        const height = Math.max(1e-6, maxY - minY);
+        const pad = Math.max(maxStroke * 1.5, Math.max(width, height) * 0.04, 1e-6);
+        return viewBoxToString({
+          x: minX - pad,
+          y: minY - pad,
+          width: width + (pad * 2),
+          height: height + (pad * 2)
+        });
+      } finally {
+        tempSvg.remove();
+      }
+    }
+
+    _normalizeDrawingStampData(data) {
+      if (!data || data.sourceType !== 'drawing') return data;
+      const normalizedViewBox = this._measureDrawingViewBox(data.drawingSvg || '', data.drawingViewBox || '');
+      const parsedViewBox = parseViewBoxString(normalizedViewBox);
+
+      /* Aspect-fit fallback (used when projection isn't available) */
+      const aspectFit = parsedViewBox
+        ? getAspectFitSize(this._baseSizePx, parsedViewBox.width, parsedViewBox.height, 8)
+        : { width: this._baseSizePx, height: this._baseSizePx };
+
+      /* For loaded stamps data.baseDisplayWidth/Height are already stored → keep them.
+         For brand-new stamps (no stored value), compute from world-to-screen projection
+         of the precisely measured viewBox so the stamp matches the drawn markup exactly. */
+      let resolvedWidth = Number(data.baseDisplayWidth) || 0;
+      let resolvedHeight = Number(data.baseDisplayHeight) || 0;
+
+      if ((!resolvedWidth || !resolvedHeight) && parsedViewBox && this.viewer) {
+        try {
+          const p1 = this.viewer.worldToClient(
+            new THREE.Vector3(parsedViewBox.x, parsedViewBox.y, 0)
+          );
+          const p2 = this.viewer.worldToClient(
+            new THREE.Vector3(parsedViewBox.x + parsedViewBox.width, parsedViewBox.y + parsedViewBox.height, 0)
+          );
+          if (p1 && p2 && Number.isFinite(p1.x) && Number.isFinite(p2.x)) {
+            const pw = Math.abs(p2.x - p1.x);
+            const ph = Math.abs(p2.y - p1.y);
+            if (pw > 0 && ph > 0) {
+              resolvedWidth = Math.max(8, pw);
+              resolvedHeight = Math.max(8, ph);
+            }
+          }
+        } catch (_) {}
+      }
+
+      return {
+        ...data,
+        drawingViewBox: normalizedViewBox,
+        baseDisplayWidth: resolvedWidth || aspectFit.width,
+        baseDisplayHeight: resolvedHeight || aspectFit.height
+      };
+    }
+
+    _applyStampStyle(svgText, stampColor, strokeWidth, options) {
       const svg = String(svgText || '');
+      const opts = (options && typeof options === 'object') ? options : {};
+      const preserveStrokeWidth = !!opts.preserveStrokeWidth;
       let out = svg;
 
       if (stampColor) {
-        out = out.replace(/stroke=(["'])#[0-9a-fA-F]+\1/gi, `stroke="${stampColor}"`);
-        out = out.replace(/fill=(["'])(#[0-9a-fA-F]+|none)\1/gi, (m, _q, fillValue) => {
-          if (String(fillValue || '').toLowerCase() === 'none') return m;
-          return `fill="${stampColor}"`;
+        out = out.replace(/stroke=(["'])(?!none\b)[^"']+\1/gi, `stroke="${stampColor}"`);
+        out = out.replace(/fill=(["'])(?!none\b|url\()[^"']+\1/gi, `fill="${stampColor}"`);
+        out = out.replace(/style=(["'])([^"']*)\1/gi, (match, quote, styleText) => {
+          const updated = String(styleText || '')
+            .replace(/stroke\s*:\s*[^;]+/gi, `stroke:${stampColor}`)
+            .replace(/fill\s*:\s*(?!none\b|url\()[^;]+/gi, `fill:${stampColor}`);
+          return `style=${quote}${updated}${quote}`;
         });
       }
 
-      if (typeof strokeWidth === 'number' && Number.isFinite(strokeWidth)) {
+      if (!preserveStrokeWidth && typeof strokeWidth === 'number' && Number.isFinite(strokeWidth)) {
         out = out.replace(/stroke-width=(["'])[0-9.]+\1/gi, `stroke-width="${strokeWidth}"`);
       }
 
@@ -417,8 +684,12 @@
       if (!stamp || !stamp.el) return;
       const body = stamp.el.querySelector('.elin-stamp__body');
       if (!body) return;
-      const def = this._library.get(stamp.stampKey);
-      body.innerHTML = this._getStampBodySvgHtml(def, stamp.color, stamp.strokeWidth);
+      if (stamp.sourceType === 'drawing') {
+        body.innerHTML = this._getDrawingBodySvgHtml(stamp);
+      } else {
+        const def = this._library.get(stamp.stampKey);
+        body.innerHTML = this._getStampBodySvgHtml(def, stamp.color, stamp.strokeWidth);
+      }
     }
 
     _getStampBodySvgHtml(def, stampColor, strokeWidth) {
@@ -430,6 +701,39 @@
         <rect x="5" y="5" width="90" height="90" fill="none" stroke="#ff0000" stroke-width="5"/>
         <text x="50" y="58" text-anchor="middle" font-size="16" fill="#ff0000">NO LIB</text>
       </svg>`;
+    }
+
+    /* Generate SVG HTML for a drawing-type stamp (sourceType === 'drawing') */
+    _getDrawingBodySvgHtml(stamp) {
+      const svg = String(stamp.drawingSvg || '').trim();
+      if (!svg) {
+        return `<svg class="elin-stamp__svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <text x="50" y="55" text-anchor="middle" font-size="12" fill="#999">Leer</text></svg>`;
+      }
+      const styled = this._applyStampStyle(svg, stamp.color, stamp.strokeWidth, { preserveStrokeWidth: true });
+      const openMatch = styled.match(/<svg\b([^>]*)>/i);
+      const innerMatch = styled.match(/<svg\b[^>]*>([\s\S]*?)<\/svg>\s*$/i);
+      if (innerMatch) {
+        const vb = stamp.drawingViewBox || '0 0 1 1';
+        const attrText = openMatch ? String(openMatch[1] || '') : '';
+        const styleMatch = attrText.match(/\bstyle=(["'])([^"']*)\1/i);
+              /* Remove clip-path from rendered content – the clip was for MarkupsCore editing hit-area
+                only. In stamp context the SVG viewBox boundary provides sufficient clipping. */
+              const innerNoClip = innerMatch[1].replace(/\s*clip-path="[^"]*"/gi, '');
+        let preservedStyle = '';
+        if (styleMatch) {
+          const declarations = String(styleMatch[2] || '')
+            .split(';')
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .filter((part) => /^transform\s*:|^transform-origin\s*:/i.test(part));
+          preservedStyle = declarations.join('; ');
+        }
+        const styleAttr = preservedStyle ? ` style="${preservedStyle}"` : '';
+        return `<svg class="elin-stamp__svg" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg"${styleAttr}>${innerNoClip}</svg>`;
+      }
+      const vb = stamp.drawingViewBox || '0 0 1 1';
+      return `<svg class="elin-stamp__svg" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">${styled}</svg>`;
     }
 
     // ----------------------------- UI: launcher button -----------------------------
@@ -1194,7 +1498,14 @@
 
       const payload = this._stamps.map((s) => ({
         id: s.id,
-        stampKey: s.stampKey,
+        stampKey: s.stampKey || null,
+        sourceType: s.sourceType || 'library',
+        label: s.label || '',
+        drawingSvg: s.sourceType === 'drawing' ? (s.drawingSvg || '') : undefined,
+        drawingViewBox: s.sourceType === 'drawing' ? (s.drawingViewBox || '') : undefined,
+        drawingToolId: s.sourceType === 'drawing' ? (s.drawingToolId || '') : undefined,
+        baseDisplayWidth: s.sourceType === 'drawing' ? (Number(s.baseDisplayWidth) || undefined) : undefined,
+        baseDisplayHeight: s.sourceType === 'drawing' ? (Number(s.baseDisplayHeight) || undefined) : undefined,
         color: s.color || null,
         text: s.text || '',
         textOffset: {
@@ -1215,7 +1526,7 @@
         const res = await fetch('/api/stamps/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key, stamps: payload })
+          body: JSON.stringify({ key, stamps: payload, drawingCounters: this._drawingCounters })
         });
         if (!res.ok) {
           const txt = await res.text();
@@ -1245,6 +1556,7 @@
 
       try {
         let arr = [];
+        let loadedDrawingCounters = null;
         for (const key of keyCandidates) {
           const res = await fetch(`/api/stamps/load?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
           if (!res.ok) {
@@ -1255,13 +1567,20 @@
 
           const out = await res.json();
           arr = out && Array.isArray(out.stamps) ? out.stamps : [];
-          if (arr.length > 0) {
+          loadedDrawingCounters = out && out.drawingCounters && typeof out.drawingCounters === 'object'
+            ? out.drawingCounters
+            : null;
+          if (arr.length > 0 || loadedDrawingCounters) {
             // Migrate legacy key to normalized key in-place for future loads.
             if (key !== normalizedKey && normalizedKey) {
               await fetch('/api/stamps/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ key: normalizedKey, stamps: arr })
+                body: JSON.stringify({
+                  key: normalizedKey,
+                  stamps: arr,
+                  drawingCounters: this._normalizeDrawingCounters(loadedDrawingCounters || this._inferDrawingCountersFromStamps(arr))
+                })
               });
             }
             break;
@@ -1269,27 +1588,36 @@
         }
 
         if (!Array.isArray(arr)) return;
+        this._drawingCounters = this._normalizeDrawingCounters(loadedDrawingCounters || this._inferDrawingCountersFromStamps(arr));
 
         for (const d of arr) {
-          if (!d || !d.stampKey) continue;
+          if (!d || (!d.stampKey && d.sourceType !== 'drawing')) continue;
           this._createStampInstance({
             id: d.id || uid(),
-            stampKey: d.stampKey,
+            stampKey: d.stampKey || null,
+            sourceType: d.sourceType || 'library',
+            label: d.label || '',
+            drawingSvg: d.drawingSvg || '',
+            drawingViewBox: d.drawingViewBox || '',
+            drawingToolId: d.drawingToolId || '',
+            baseDisplayWidth: Number(d.baseDisplayWidth) || undefined,
+            baseDisplayHeight: Number(d.baseDisplayHeight) || undefined,
             color: d.color || null,
             text: d.text || '',
             textOffset: d.textOffset || { x: 0, y: 0 },
             worldPos: plainToVec3(d.worldPos),
             dbWorld: plainToVec3(d.dbWorld || d.worldPos),
             scale: (typeof d.scale === 'number' ? d.scale : 1),
-            strokeWidth: d.strokeWidth || 15,
+            strokeWidth: d.strokeWidth || (d.sourceType === 'drawing' ? 3 : 15),
             rotation: (typeof d.rotation === 'number' ? d.rotation : 0),
             issueType: d.issueType || 'allgemein',
             issueSubtypeId: d.issueSubtypeId || null,
-            referenceZoom: d.referenceZoom || this._getCurrentZoomFactor()  // Fallback zum aktuellen Zoom
+            referenceZoom: d.referenceZoom || this._getCurrentZoomFactor()
           }, false);
         }
       } catch (e) {
         console.warn('ELIN: Could not load/parse saved stamps from server', e);
+        this._drawingCounters = emptyDrawingCounters();
       }
     }
 
@@ -1421,28 +1749,40 @@
 
     // ----------------------------- Stamp creation / DOM -----------------------------
     _createStampInstance(data, save) {
-      const def = this._library.get(data.stampKey);
+      const preparedData = data && data.sourceType === 'drawing'
+        ? this._normalizeDrawingStampData(data)
+        : data;
+      const isDrawing = preparedData.sourceType === 'drawing';
+      const def = isDrawing ? null : this._library.get(preparedData.stampKey);
 
       const stamp = {
-        id: data.id || uid(),
-        stampKey: data.stampKey,
-        label: def ? (def.label || '') : '',
-        worldPos: data.worldPos instanceof THREE.Vector3 ? data.worldPos.clone() : plainToVec3(data.worldPos),
-        dbWorld: data.dbWorld instanceof THREE.Vector3
-          ? data.dbWorld.clone()
-          : (data.worldPos instanceof THREE.Vector3 ? data.worldPos.clone() : plainToVec3(data.worldPos)),
-        scale: (typeof data.scale === 'number' ? data.scale : 1),
-        strokeWidth: data.strokeWidth || 15,
-        rotation: (typeof data.rotation === 'number' ? data.rotation : 0),
-        color: data.color || null,
-        text: data.text || '',
+        id: preparedData.id || uid(),
+        stampKey: preparedData.stampKey || null,
+        sourceType: preparedData.sourceType || 'library',     // 'library' | 'drawing'
+        drawingSvg: preparedData.drawingSvg || '',             // full SVG for drawing stamps
+        drawingViewBox: preparedData.drawingViewBox || '',     // viewBox string for drawing stamps
+        drawingToolId: preparedData.drawingToolId || '',       // original tool (arrow, freehand, etc.)
+        baseDisplayWidth: Number(preparedData.baseDisplayWidth) || this._baseSizePx,
+        baseDisplayHeight: Number(preparedData.baseDisplayHeight) || this._baseSizePx,
+        label: isDrawing
+          ? (preparedData.label || ('Zeichnung: ' + (preparedData.drawingToolId || 'Markierung')))
+          : (def ? (def.label || '') : ''),
+        worldPos: preparedData.worldPos instanceof THREE.Vector3 ? preparedData.worldPos.clone() : plainToVec3(preparedData.worldPos),
+        dbWorld: preparedData.dbWorld instanceof THREE.Vector3
+          ? preparedData.dbWorld.clone()
+          : (preparedData.worldPos instanceof THREE.Vector3 ? preparedData.worldPos.clone() : plainToVec3(preparedData.worldPos)),
+        scale: (typeof preparedData.scale === 'number' ? preparedData.scale : 1),
+        strokeWidth: preparedData.strokeWidth || (isDrawing ? 3 : 15),
+        rotation: (typeof preparedData.rotation === 'number' ? preparedData.rotation : 0),
+        color: preparedData.color || null,
+        text: preparedData.text || '',
         textOffset: {
-          x: Number(data.textOffset && data.textOffset.x) || 0,
-          y: Number(data.textOffset && data.textOffset.y) || 0
+          x: Number(preparedData.textOffset && preparedData.textOffset.x) || 0,
+          y: Number(preparedData.textOffset && preparedData.textOffset.y) || 0
         },
-        issueType: data.issueType || 'allgemein',
-        issueSubtypeId: data.issueSubtypeId || null,
-        referenceZoom: data.referenceZoom || this._getCurrentZoomFactor(), // Zoom beim Erstellen
+        issueType: preparedData.issueType || 'allgemein',
+        issueSubtypeId: preparedData.issueSubtypeId || null,
+        referenceZoom: preparedData.referenceZoom || this._getCurrentZoomFactor(),
         el: null
       };
 
@@ -1457,13 +1797,63 @@
       return stamp;
     }
 
+    /**
+     * Public API: Add a drawn markup as a stamp.
+     * Called by ElinMarkupExtension when the drawing panel is closed.
+     * @param {Object} opts
+     * @param {string} opts.svg       – Full SVG string of the drawing
+     * @param {string} opts.viewBox   – SVG viewBox string (e.g. '0 0 1 1')
+     * @param {string} opts.toolId    – Original tool (arrow, freehand, rectangle, cloud, text)
+     * @param {string} [opts.label]   – Optional custom label
+     * @param {boolean} [opts.save]   – Whether to save immediately (default: false)
+     * @returns {Object} The created stamp instance
+     */
+    addDrawingStamp(opts) {
+      if (!opts || !opts.svg) return null;
+
+      /* Position: use provided worldPos (from markup center) or fall back to view center */
+      let worldPos = null;
+      if (opts.worldPos && Number.isFinite(opts.worldPos.x) && Number.isFinite(opts.worldPos.y)) {
+        worldPos = new THREE.Vector3(opts.worldPos.x, opts.worldPos.y, Number.isFinite(opts.worldPos.z) ? opts.worldPos.z : 0);
+      } else {
+        const canvas = this.viewer.canvas;
+        const cx = canvas.clientWidth / 2;
+        const cy = canvas.clientHeight / 2;
+        try {
+          const res = this.viewer.clientToWorld(cx, cy, true);
+          const p = res ? (res.point || res.intersectPoint || res) : null;
+          if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+            worldPos = new THREE.Vector3(p.x, p.y, Number.isFinite(p.z) ? p.z : 0);
+          }
+        } catch (_) {}
+      }
+      if (!worldPos) worldPos = new THREE.Vector3(0, 0, 0);
+
+      return this._createStampInstance({
+        sourceType: 'drawing',
+        drawingSvg: opts.svg,
+        drawingViewBox: opts.viewBox || '0 0 1 1',
+        drawingToolId: opts.toolId || '',
+        label: opts.label || '',
+        worldPos,
+        scale: 1,
+        strokeWidth: 3,
+        color: '#C00000'
+      }, opts.save !== false);
+    }
+
     _buildStampElement(stamp, def) {
       const root = document.createElement('div');
       root.className = 'elin-stamp';
+      if (stamp.sourceType === 'drawing') root.classList.add('elin-stamp--drawing');
       root.dataset.id = stamp.id;
 
+      const bodyHtml = stamp.sourceType === 'drawing'
+        ? this._getDrawingBodySvgHtml(stamp)
+        : this._getStampBodySvgHtml(def, stamp.color, stamp.strokeWidth);
+
       root.innerHTML = `
-        <div class="elin-stamp__body">${this._getStampBodySvgHtml(def, stamp.color, stamp.strokeWidth)}</div>
+        <div class="elin-stamp__body">${bodyHtml}</div>
         <div class="elin-stamp__custom-text"></div>
       `;
 
@@ -1626,6 +2016,11 @@
 
     _updateStampDom(stamp) {
       if (!stamp || !stamp.el) return;
+      const baseWidth = Number(stamp.baseDisplayWidth) || this._baseSizePx;
+      const baseHeight = Number(stamp.baseDisplayHeight) || this._baseSizePx;
+      stamp.el.style.width = `${baseWidth}px`;
+      stamp.el.style.height = `${baseHeight}px`;
+
       const p = this.viewer.worldToClient(stamp.worldPos);
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
         stamp.el.style.display = 'none';
@@ -2075,6 +2470,7 @@
         }
 
         .elin-stamp__svg { width: 88%; height: 88%; }
+        .elin-stamp--drawing .elin-stamp__svg { width: 100%; height: 100%; }
 
         .elin-stamp__custom-text {
           position: absolute;

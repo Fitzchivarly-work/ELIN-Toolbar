@@ -1,536 +1,600 @@
-/* global Autodesk, THREE */
+/* global Autodesk */
 (function () {
   'use strict';
 
   const elinUi = window.ELIN_UI || {};
 
+  /* ─── Tool definitions ──────────────────────────────────────── */
   const MARKUP_TOOL_DEFS = [
-    { id: 'arrow', label: 'Pfeil', ctor: 'EditModeArrow' },
-    { id: 'freehand', label: 'Freihand', ctor: 'EditModeFreehand' },
-    { id: 'rectangle', label: 'Rechteck', ctor: 'EditModeRectangle' },
-    { id: 'cloud', label: 'Wolke', ctor: 'EditModeCloud' },
-    { id: 'text', label: 'Text', ctor: 'EditModeText' }
+    { id: 'arrow',     label: 'Pfeil',     ctor: 'EditModeArrow' },
+    { id: 'freehand',  label: 'Freihand',  ctor: 'EditModeFreehand' },
+    { id: 'rectangle', label: 'Rechteck',  ctor: 'EditModeRectangle' },
+    { id: 'cloud',     label: 'Wolke',     ctor: 'EditModeCloud' },
+    { id: 'text',      label: 'Text',      ctor: 'EditModeText' }
   ];
-  const DEFAULT_MARKUP_STROKE_WIDTH = 15;
-  const MIN_MARKUP_SCALE = 0.25;
-  const MAX_MARKUP_SCALE = 6;
 
-  const clamp = elinUi.clamp || function (v, min, max) {
-    return Math.max(min, Math.min(max, v));
+  /* ─── Utility helpers ───────────────────────────────────────── */
+  const safeClosest = elinUi.safeClosest || function (el, sel) {
+    if (!el || !el.closest) return null;
+    return el.closest(sel);
+  };
+
+  const bindFloatingPanelDrag = elinUi.bindFloatingPanelDrag || function () {
+    return function () {};
   };
 
   function uid() {
     return 'drawing-' + Date.now().toString(36) + '-' + Math.random().toString(16).slice(2);
   }
 
-  const safeClosest = elinUi.safeClosest || function (el, sel) {
-    if (!el || !el.closest) return null;
-    return el.closest(sel);
-  };
-
-  const bindFloatingPanelDrag = elinUi.bindFloatingPanelDrag || function () { return function () {}; };
-
-  function normalizeStorageUrn(rawUrn) {
-    return String(rawUrn || '')
-      .trim()
-      .replace(/^urn:/i, '')
-      .replace(/[/?#:&]/g, '_')
-      .replace(/[^A-Za-z0-9._-]/g, '_');
+  function getToolLabel(toolId) {
+    const def = MARKUP_TOOL_DEFS.find((t) => t.id === toolId);
+    return def ? def.label : 'Markierung';
   }
 
+  /* ─── SVG helpers ───────────────────────────────────────────── */
   function parseSvgViewBox(svgText) {
-    const input = String(svgText || '').trim();
-    const match = input.match(/viewBox\s*=\s*['\"]([^'\"]+)['\"]/i);
-    if (!match) return null;
-    const parts = String(match[1]).trim().split(/[\s,]+/).map(Number);
-    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null;
-    return { minX: parts[0], minY: parts[1], width: Math.abs(parts[2]) || 1, height: Math.abs(parts[3]) || 1 };
+    const m = String(svgText || '').match(/viewBox\s*=\s*['"]([^'"]+)['"]/i);
+    if (!m) return null;
+    const p = m[1].trim().split(/[\s,]+/).map(Number);
+    if (p.length !== 4 || p.some((v) => !Number.isFinite(v))) return null;
+    return { minX: p[0], minY: p[1], width: Math.abs(p[2]) || 1, height: Math.abs(p[3]) || 1 };
   }
 
+  function inferToolIdFromSvg(svgText, fallback) {
+    const src = String(svgText || '').toLowerCase();
+    if (!src) return fallback || 'freehand';
+    const metaMatch = src.match(/<markup_element\b[^>]*\btype=["']([^"']+)["']/i);
+    if (metaMatch) {
+      const t = metaMatch[1].trim().toLowerCase();
+      if (t === 'label' || t === 'text') return 'text';
+      if (t === 'cloud') return 'cloud';
+      if (t === 'rectangle') return 'rectangle';
+      if (t === 'arrow') return 'arrow';
+      if (t === 'freehand') return 'freehand';
+    }
+    if (/<text\b|type="label"/i.test(src)) return 'text';
+    if (/cloud/i.test(src)) return 'cloud';
+    if (/<rect\b/i.test(src)) return 'rectangle';
+    if (/arrow|marker-end/i.test(src)) return 'arrow';
+    return fallback || 'freehand';
+  }
+
+  function isMeaningfulSvgElement(node) {
+    if (!node || node.nodeType !== 1) return false;
+    const tag = (node.nodeName || '').toLowerCase();
+    if (!tag) return false;
+    if (['metadata', 'defs', 'clippath', 'title', 'desc', 'style'].indexOf(tag) >= 0) return false;
+    if (['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'image', 'foreignobject'].indexOf(tag) >= 0) return true;
+    return Array.from(node.childNodes || []).some(isMeaningfulSvgElement);
+  }
+
+  function splitSvgPayload(svgText) {
+    const src = String(svgText || '').trim();
+    if (!src) return [];
+    let doc;
+    try { doc = new DOMParser().parseFromString(src, 'image/svg+xml'); } catch (_) { return []; }
+    const root = doc && doc.documentElement;
+    if (!root || root.nodeName.toLowerCase() === 'parsererror') return [];
+
+    const children = Array.from(root.childNodes).filter(isMeaningfulSvgElement);
+    if (children.length === 0) {
+      return isMeaningfulSvgElement(root) ? [src] : [];
+    }
+
+    const ser = new XMLSerializer();
+    return children.map((child) => {
+      const standalone = doc.implementation.createDocument('http://www.w3.org/2000/svg', 'svg', null);
+      const svgEl = standalone.documentElement;
+      Array.from(root.attributes).forEach((a) => svgEl.setAttribute(a.name, a.value));
+      svgEl.appendChild(child.cloneNode(true));
+      return ser.serializeToString(svgEl);
+    }).filter(Boolean);
+  }
+
+  /* ─── Extension ─────────────────────────────────────────────── */
   class ElinMarkupExtension extends Autodesk.Viewing.Extension {
     constructor(viewer, options) {
       super(viewer, options);
-      this.options = options || {};
       this._ctxMenuId = 'elin-markup-menu';
       this._panel = null;
       this._launcherBtn = null;
       this._styleEl = null;
       this._markupsCore = null;
-      this._drawMode = false;
+
       this._drawings = [];
-      this._activeDrawingId = '';
-      this._selectedDrawingIds = [];
-      this._multiSelectMode = false;
-      this._issueSubtypeOptions = [];
-      this._defaultIssueSubtypeId = '';
+      this._baseDrawingCount = 0;
+      this._knownEditLayerCount = 0;
+      this._selectedDrawingId = '';
       this._activeToolId = 'arrow';
-      this._issueSubtypeRequestSeq = 0;
-      this._onModelLoaded = () => {
-        this._loadDrawingsFromServer().catch((e) => console.warn('[ELIN-MARKUP] load drawings failed', e));
-        this._loadIssueSubtypeOptions().catch((e) => console.warn('[ELIN-MARKUP] load subtypes failed', e));
-      };
-      this._onTreeContextChangedBound = () => {
-        this._loadIssueSubtypeOptions().catch((e) => console.warn('[ELIN-MARKUP] tree subtype reload failed', e));
-      };
+      this._isPanelOpen = false;
+      this._isEditMode = false;
+      this._syncDebounceTimer = null;
+      this._hasPendingEdits = false;
+      this._persistedDrawingCounters = { arrow: 0, freehand: 0, rectangle: 0, cloud: 0, text: 0 };
+
+      this._onModelChangingBound = () => this._handleModelChanging();
+      this._onKeyDownBound = (ev) => this._handleKeyDown(ev);
+      this._onMarkupChangedBound = () => this._onMarkupChanged();
     }
 
+        /* ── Lifecycle ────────────────────────────────────────────── */
     load() {
       this._injectStyles();
       this._createLauncherButton();
       this._createPanel();
 
-      this._ensureMarkupsCore();
-      this.viewer.addEventListener(Autodesk.Viewing.MODEL_ROOT_LOADED_EVENT, this._onModelLoaded);
-      window.addEventListener('elin-tree-context-changed', this._onTreeContextChangedBound);
+      /* On model change: clean up state. MODEL_ROOT_LOADED fires inside
+         EventDispatcher - only safe to reset state, not touch MarkupsCore. */
+      this.viewer.addEventListener(Autodesk.Viewing.MODEL_ROOT_LOADED_EVENT, this._onModelChangingBound);
+      this.viewer.container.addEventListener('keydown', this._onKeyDownBound, true);
 
       this.viewer.registerContextMenuCallback(this._ctxMenuId, (menu) => {
         menu.addMenuItem('ELIN: Zeichnen/Markieren öffnen', () => {
-          this._togglePanel(true);
+          this._togglePanel(true).catch((err) => console.warn('[ELIN-MARKUP]', err));
         });
       });
 
-      if (this.viewer.model) this._onModelLoaded();
       return true;
     }
 
     unload() {
-      this.viewer.removeEventListener(Autodesk.Viewing.MODEL_ROOT_LOADED_EVENT, this._onModelLoaded);
-      window.removeEventListener('elin-tree-context-changed', this._onTreeContextChangedBound);
-      try { this.viewer.unregisterContextMenuCallback(this._ctxMenuId); } catch (e) { }
+      this.viewer.removeEventListener(Autodesk.Viewing.MODEL_ROOT_LOADED_EVENT, this._onModelChangingBound);
+      this.viewer.container.removeEventListener('keydown', this._onKeyDownBound, true);
+      if (this._syncDebounceTimer) { clearTimeout(this._syncDebounceTimer); this._syncDebounceTimer = null; }
+      try { this.viewer.unregisterContextMenuCallback(this._ctxMenuId); } catch (_) {}
+
       if (this._panel) this._panel.remove();
       if (this._launcherBtn) this._launcherBtn.remove();
       if (this._styleEl) this._styleEl.remove();
+
       this._panel = null;
       this._launcherBtn = null;
       this._styleEl = null;
+      this._markupsCore = null;
       this._drawings = [];
+      this._selectedDrawingId = '';
+      this._isPanelOpen = false;
+      this._isEditMode = false;
+      this._persistedDrawingCounters = { arrow: 0, freehand: 0, rectangle: 0, cloud: 0, text: 0 };
       return true;
     }
 
+    /* MODEL_ROOT_LOADED: safe state reset only */
+    _handleModelChanging() {
+      console.log('[ELIN-MARKUP] MODEL_ROOT_LOADED - state reset');
+      if (this._syncDebounceTimer) { clearTimeout(this._syncDebounceTimer); this._syncDebounceTimer = null; }
+      this._detachMarkupChangeListener();
+      this._isEditMode = false;
+      this._hasPendingEdits = false;
+      this._drawings = [];
+      this._baseDrawingCount = 0;
+      this._knownEditLayerCount = 0;
+      this._selectedDrawingId = '';
+      this._persistedDrawingCounters = this._readPersistedDrawingCounters();
+      if (this._isPanelOpen) {
+        this._isPanelOpen = false;
+        if (this._panel) this._panel.style.display = 'none';
+        if (this._launcherBtn) this._launcherBtn.style.display = '';
+      }
+    }
+
+    _handleKeyDown(ev) {
+      if (!this._isPanelOpen) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._togglePanel(false).catch((err) => this._setMeta('Fehler: ' + err.message));
+      }
+    }
+
+    /* ── MarkupsCore management ──────────────────────────────── */
     async _ensureMarkupsCore() {
       if (this._markupsCore) return this._markupsCore;
       try {
         this._markupsCore = await this.viewer.loadExtension('Autodesk.Viewing.MarkupsCore');
-        if (this._markupsCore && this._markupsCore.hide) this._markupsCore.hide();
       } catch (e) {
         console.warn('[ELIN-MARKUP] MarkupsCore nicht verfuegbar:', e);
       }
       return this._markupsCore;
     }
 
-    _createLauncherButton() {
-      const host = document.getElementById('header-actions');
-      if (!host) return;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'header-btn elin-header-tool-btn elin-markup-launcher-btn';
-      btn.textContent = 'ELIN Zeichnen';
-      btn.title = 'Zeichnen/Markieren öffnen';
-      btn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        this._togglePanel();
-      });
-      host.appendChild(btn);
-      this._launcherBtn = btn;
+    async _resetMarkupsCore() {
+      this._detachMarkupChangeListener();
+      if (this._markupsCore) {
+        try { if (this._isEditMode) this._markupsCore.leaveEditMode(); } catch (_) {}
+        try { this.viewer.unloadExtension('Autodesk.Viewing.MarkupsCore'); } catch (_) {}
+      }
+      this._markupsCore = null;
+      this._isEditMode = false;
+      return this._ensureMarkupsCore();
     }
 
-    _createPanel() {
-      const panel = document.createElement('div');
-      panel.className = 'elin-markup-panel';
-      panel.style.display = 'none';
-      panel.innerHTML = [
-        '<div class="elin-markup-panel__header">',
-        '  <div class="elin-markup-panel__title">ELIN Zeichnen/Markieren</div>',
-        '  <button class="elin-btn elin-btn--toggle" type="button" data-action="multiselect" aria-pressed="false">Mehrfachauswahl</button>',
-        '  <button class="elin-btn elin-btn--ghost" data-action="close">✕</button>',
-        '</div>',
-        '<div class="elin-markup-panel__body">',
-        '  <div class="elin-markup-panel__row">',
-        '    <button class="elin-btn" data-action="toggle-draw">Zeichnen starten</button>',
-        '    <button class="elin-btn" data-action="capture">Markierung übernehmen</button>',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">Werkzeug</div>',
-        '    <select class="elin-select" data-role="toolselect"></select>',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">ACC Typ</div>',
-        '    <select class="elin-select" data-role="issuetype"></select>',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">Gespeicherte Markierungen</div>',
-        '    <select class="elin-select" data-role="drawingselect" size="5"></select>',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">Selektiert</div>',
-        '    <div class="elin-markup-panel__value" data-role="selcount">0</div>',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">Skalierung</div>',
-        '    <input class="elin-range" type="range" min="0.25" max="6" step="0.05" value="1" data-role="scale" />',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">Liniendicke</div>',
-        '    <input class="elin-range" type="range" min="1" max="50" step="1" value="15" data-role="strokewidth" />',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <div class="elin-markup-panel__label">Rotation</div>',
-        '    <input class="elin-range" type="range" min="0" max="360" step="1" value="0" data-role="rotation" />',
-        '  </div>',
-        '  <div class="elin-markup-panel__row">',
-        '    <button class="elin-btn" data-action="to-issue">Als ACC Aufgabe senden</button>',
-        '    <button class="elin-btn" data-action="to-markup">Als ACC Markup senden</button>',
-        '  </div>',
-        '  <div class="elin-markup-panel__row elin-markup-panel__row--single">',
-        '    <button class="elin-btn elin-btn--danger" data-action="delete">Löschen</button>',
-        '  </div>',
-        '  <div class="elin-markup-panel__meta" data-role="meta">Keine Markierung gespeichert.</div>',
-        '</div>'
-      ].join('');
+    /* ── Panel toggle ────────────────────────────────────────── */
+    async _togglePanel(forceOpen) {
+      const open = typeof forceOpen === 'boolean' ? forceOpen : !this._isPanelOpen;
+      if (open === this._isPanelOpen) return;
+      if (open) { await this._openPanel(); }
+      else { await this._closePanel(); }
+    }
 
-      panel.addEventListener('click', (ev) => {
-        const closeBtn = safeClosest(ev.target, 'button[data-action="close"]');
-        const multiBtn = safeClosest(ev.target, 'button[data-action="multiselect"]');
-        const toggleDrawBtn = safeClosest(ev.target, 'button[data-action="toggle-draw"]');
-        const captureBtn = safeClosest(ev.target, 'button[data-action="capture"]');
-        const issueBtn = safeClosest(ev.target, 'button[data-action="to-issue"]');
-        const markupBtn = safeClosest(ev.target, 'button[data-action="to-markup"]');
-        const deleteBtn = safeClosest(ev.target, 'button[data-action="delete"]');
-        const header = safeClosest(ev.target, '.elin-markup-panel__header');
+    async _openPanel() {
+      if (!this._panel) return;
+      this._isPanelOpen = true;
+      this._panel.style.display = 'block';
+      if (this._launcherBtn) this._launcherBtn.style.display = 'none';
 
-        if (closeBtn) {
-          this._togglePanel(false);
-          return;
-        }
-        if (multiBtn) {
-          this._setMultiSelectMode(!this._multiSelectMode);
-          return;
-        }
-        if (toggleDrawBtn) {
-          this._toggleDrawMode().catch((e) => this._setMeta('Zeichenmodus Fehler: ' + e.message));
-          return;
-        }
-        if (captureBtn) {
-          this._captureMarkup().catch((e) => this._setMeta('Übernahme Fehler: ' + e.message));
-          return;
-        }
-        if (issueBtn) {
-          this._sendActiveToAcc('issue').catch((e) => this._setMeta('ACC Fehler: ' + e.message));
-          return;
-        }
-        if (markupBtn) {
-          this._sendActiveToAcc('markup').catch((e) => this._setMeta('ACC Fehler: ' + e.message));
-          return;
-        }
-        if (deleteBtn) {
-          this._deleteSelectedDrawings();
-          return;
-        }
+      /* Always start fresh edit mode – MarkupsCore is cleared on close
+         because drawings are converted to stamps on panel close. */
+      this._refreshPanelState();
+      await this._enterEditWithMarkups();
+    }
 
-        // Minimieren/Maximieren bei Klick auf Header (außer Buttons)
-        if (header && !safeClosest(ev.target, 'button')) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          panel.classList.toggle('is-collapsed');
-          return;
-        }
-      });
+    async _closePanel() {
+      if (!this._panel) return;
+      this._detachMarkupChangeListener();
 
-      const drawingSelect = panel.querySelector('[data-role="drawingselect"]');
-      drawingSelect.multiple = false;
-      drawingSelect.addEventListener('change', () => {
-        this._updateSelectedDrawingsFromSelect();
+      /* Final sync before conversion: live-sync is debounced for drawing tools and skipped
+         during inline text editing. On immediate panel close, the newest markup may still be
+         present in MarkupsCore but not yet represented in this._drawings. */
+      if (this._hasPendingEdits && this._isEditMode) {
+        this._syncLiveMarkupsToList();
+      }
+      this._hasPendingEdits = false;
+
+      /* Update SVGs for any moved/resized edit-layer markups before saving */
+      this._refreshEditLayerSvgs();
+
+      /* Extract world positions from MarkupsCore shapes BEFORE clearing.
+         Each markup shape's bounding rect center is converted to world coordinates
+         so the drawing stamp lands at the exact same position as the markup.
+         The display size is computed later via worldToClient projection in ElinStampExtension. */
+      const markupWorldPositions = [];
+      const core = this._markupsCore;
+      if (core && Array.isArray(core.markups)) {
+        const canvasRect = this.viewer.canvas.getBoundingClientRect();
+        for (const markup of core.markups) {
+          const shape = markup.shape || markup.markup;
+          let wp = null;
+          if (shape) {
+            try {
+              const r = shape.getBoundingClientRect();
+              if (r.width > 0 || r.height > 0) {
+                const cx = (r.left + r.width / 2) - canvasRect.left;
+                const cy = (r.top + r.height / 2) - canvasRect.top;
+                const hit = this.viewer.clientToWorld(cx, cy, true);
+                const p = hit ? (hit.point || hit.intersectPoint || hit) : null;
+                if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+                  wp = { x: p.x, y: p.y, z: Number.isFinite(p.z) ? p.z : 0 };
+                }
+              }
+            } catch (_) {}
+          }
+          markupWorldPositions.push(wp);
+        }
+      }
+
+      /* Convert new edit-layer drawings to stamps */
+      let convertedCount = 0;
+      const nextCounters = { ...this._persistedDrawingCounters };
+      const stampExt = this.viewer.getExtension('ElinStampExtension');
+      if (stampExt && typeof stampExt.addDrawingStamp === 'function') {
+        const newDrawings = this._drawings.slice(this._baseDrawingCount);
+        for (let i = 0; i < newDrawings.length; i++) {
+          const d = newDrawings[i];
+          if (!d || !d.svg) continue;
+          if (Object.prototype.hasOwnProperty.call(nextCounters, d.toolId || '')) {
+            const toolKey = d.toolId;
+            const match = String(d.title || '').match(/(\d+)\s*$/);
+            const index = match ? parseInt(match[1], 10) : 0;
+            if (Number.isFinite(index) && index > nextCounters[toolKey]) nextCounters[toolKey] = index;
+          }
+          const vb = d.svgViewBox
+            ? (d.svgViewBox.minX + ' ' + d.svgViewBox.minY + ' ' + d.svgViewBox.width + ' ' + d.svgViewBox.height)
+            : '0 0 1 1';
+          stampExt.addDrawingStamp({
+            svg: d.svg,
+            viewBox: vb,
+            toolId: d.toolId || 'freehand',
+            label: d.title || '',
+            worldPos: markupWorldPositions[i] || null,
+            save: false
+          });
+          convertedCount++;
+        }
+        if (convertedCount > 0) {
+          if (typeof stampExt.setDrawingCounters === 'function') {
+            stampExt.setDrawingCounters(nextCounters, false);
+          }
+          this._persistedDrawingCounters = nextCounters;
+          console.log('[ELIN-MARKUP] converted', convertedCount, 'drawings to stamps');
+          if (stampExt._saveStampsToServer) await stampExt._saveStampsToServer();
+        }
+      }
+
+      /* Clear MarkupsCore - drawings are now stamps */
+      if (this._markupsCore) {
+        try { if (this._isEditMode) this._markupsCore.leaveEditMode(); } catch (_) {}
+        try { if (this._markupsCore.hide) this._markupsCore.hide(); } catch (_) {}
+      }
+      this._isEditMode = false;
+      this._drawings = [];
+      this._baseDrawingCount = 0;
+      this._knownEditLayerCount = 0;
+
+      this._isPanelOpen = false;
+      this._panel.style.display = 'none';
+      if (this._launcherBtn) this._launcherBtn.style.display = '';
+      this._refreshPanelState();
+      this._setMeta(convertedCount > 0 ? convertedCount + ' Markierung(en) als Stempel gespeichert.' : 'Panel geschlossen.');
+    }
+
+    /* ── Edit mode with markups ──────────────────────────────── */
+    async _enterEditWithMarkups() {
+      const core = await this._resetMarkupsCore();
+      if (!core) return;
+
+      /* Start clean edit session – no base drawings to load.
+         Drawings are converted to stamps on panel close, so each
+         session starts fresh. */
+      if (core.show) core.show();
+      if (core.enterEditMode) core.enterEditMode();
+      this._isEditMode = true;
+      this._hasPendingEdits = false;
+      this._drawings = [];
+      this._baseDrawingCount = 0;
+      this._knownEditLayerCount = 0;
+      this._persistedDrawingCounters = this._readPersistedDrawingCounters();
+      await this._applyActiveTool(core);
+
+      /* Listen for live markup changes to update the list immediately */
+      this._attachMarkupChangeListener(core);
+      this._setMeta('Zeichenmodus aktiv – neues Werkzeug wählen und zeichnen.');
+    }
+
+    /* ── Live sync: markup list updates on every draw action ── */
+    _attachMarkupChangeListener(core) {
+      this._detachMarkupChangeListener();
+      if (!core) return;
+      const ns = Autodesk && Autodesk.Viewing && Autodesk.Viewing.Extensions
+        && Autodesk.Viewing.Extensions.Markups && Autodesk.Viewing.Extensions.Markups.Core
+        ? Autodesk.Viewing.Extensions.Markups.Core : null;
+      const evName = (ns && ns.EVENT_HISTORY_CHANGED) || 'EVENT_HISTORY_CHANGED';
+      core.addEventListener(evName, this._onMarkupChangedBound);
+      this._liveListenerEvent = evName;
+    }
+
+    _detachMarkupChangeListener() {
+      if (this._liveListenerEvent && this._markupsCore) {
+        try { this._markupsCore.removeEventListener(this._liveListenerEvent, this._onMarkupChangedBound); } catch (_) {}
+      }
+      this._liveListenerEvent = null;
+      if (this._syncDebounceTimer) { clearTimeout(this._syncDebounceTimer); this._syncDebounceTimer = null; }
+    }
+
+    _onMarkupChanged() {
+      this._hasPendingEdits = true;
+      /* Skip live sync for text tool – generateData() disrupts the inline text editor */
+      if (this._activeToolId === 'text') return;
+      /* Debounce: wait 350ms after last change before syncing list */
+      if (this._syncDebounceTimer) clearTimeout(this._syncDebounceTimer);
+      this._syncDebounceTimer = setTimeout(() => {
+        this._syncDebounceTimer = null;
+        this._syncLiveMarkupsToList();
+      }, 350);
+    }
+
+    _syncLiveMarkupsToList() {
+      const core = this._markupsCore;
+      if (!core || !this._isEditMode) return;
+
+      let svgPayload = '';
+      try {
+        if (core.generateData) svgPayload = String(core.generateData() || '').trim();
+        else if (core.getData) svgPayload = String(core.getData() || '').trim();
+      } catch (err) {
+        console.warn('[ELIN-MARKUP] generateData failed during live-sync:', err);
+        return;
+      }
+      if (!svgPayload) return;
+
+      const parts = splitSvgPayload(svgPayload);
+      const baseLen = this._baseDrawingCount;
+      const now = new Date().toISOString();
+
+      if (parts.length < this._knownEditLayerCount) {
+        this._drawings.splice(baseLen + parts.length, Math.max(0, this._knownEditLayerCount - parts.length));
+        this._knownEditLayerCount = parts.length;
+        if (this._selectedDrawingId && !this._drawings.some((d) => d.id === this._selectedDrawingId)) {
+          const fallback = this._drawings[this._drawings.length - 1] || null;
+          this._selectedDrawingId = fallback ? fallback.id : '';
+        }
+      }
+
+      /* Append new markups (edit-layer count increased) */
+      if (parts.length > this._knownEditLayerCount) {
+        const addedCount = parts.length - this._knownEditLayerCount;
+        for (let i = this._knownEditLayerCount; i < parts.length; i++) {
+          const svg = parts[i];
+          const toolId = inferToolIdFromSvg(svg, this._activeToolId);
+          const title = this._allocateDrawingTitle(toolId);
+          this._drawings.push({
+            id: uid(),
+            title,
+            isCustomTitle: false,
+            toolId,
+            svg,
+            svgViewBox: parseSvgViewBox(svg),
+            createdAt: now,
+            updatedAt: now,
+            ...this._buildMetadata(svg, toolId)
+          });
+        }
+        this._knownEditLayerCount = parts.length;
+        console.log('[ELIN-MARKUP] live-sync: added', addedCount, 'new, total', this._drawings.length);
+      }
+
+      /* Update SVGs for existing edit-layer drawings (moves, resizes) */
+      for (let i = 0; i < Math.min(parts.length, this._knownEditLayerCount); i++) {
+        const drawIdx = baseLen + i;
+        if (drawIdx < this._drawings.length) {
+          this._drawings[drawIdx].svg = parts[i];
+          this._drawings[drawIdx].svgViewBox = parseSvgViewBox(parts[i]);
+          this._drawings[drawIdx].updatedAt = now;
+        }
+      }
+      this._refreshPanelState();
+    }
+
+    /* Update edit-layer SVGs (captures moves/resizes) */
+    _refreshEditLayerSvgs() {
+      const core = this._markupsCore;
+      if (!core || !this._isEditMode) return;
+
+      let svgPayload = '';
+      try {
+        if (core.generateData) svgPayload = String(core.generateData() || '').trim();
+        else if (core.getData) svgPayload = String(core.getData() || '').trim();
+      } catch (_) { return; }
+      if (!svgPayload) return;
+
+      const parts = splitSvgPayload(svgPayload);
+      const baseLen = this._baseDrawingCount;
+      const now = new Date().toISOString();
+      for (let i = 0; i < parts.length && (baseLen + i) < this._drawings.length; i++) {
+        this._drawings[baseLen + i].svg = parts[i];
+        this._drawings[baseLen + i].svgViewBox = parseSvgViewBox(parts[i]);
+        this._drawings[baseLen + i].updatedAt = now;
+      }
+    }
+
+    async _applyActiveTool(coreInstance) {
+      const core = coreInstance || this._markupsCore;
+      if (!core || !this._isEditMode) return;
+
+      const toolDef = MARKUP_TOOL_DEFS.find((t) => t.id === this._activeToolId) || MARKUP_TOOL_DEFS[0];
+      const ns = Autodesk && Autodesk.Viewing && Autodesk.Viewing.Extensions
+        && Autodesk.Viewing.Extensions.Markups && Autodesk.Viewing.Extensions.Markups.Core
+        ? Autodesk.Viewing.Extensions.Markups.Core
+        : null;
+
+      if (ns && toolDef.ctor && ns[toolDef.ctor] && core.changeEditMode) {
+        core.changeEditMode(new ns[toolDef.ctor](core));
+        return;
+      }
+      if (core.setEditMode) { core.setEditMode(toolDef.id); return; }
+      if (core.selectTool) { core.selectTool(toolDef.id); return; }
+      if (core.activateTool) { core.activateTool(toolDef.id); return; }
+    }
+
+    /* ── CRUD operations ─────────────────────────────────────── */
+    async _renameSelectedDrawing() {
+      const drawing = this._drawings.find((d) => d.id === this._selectedDrawingId);
+      if (!drawing) { this._setMeta('Keine Markierung ausgewählt.'); return; }
+
+      const newTitle = window.prompt('Neuer Name:', drawing.title || '');
+      if (newTitle === null) return;
+      const trimmed = newTitle.trim();
+      if (!trimmed) { this._setMeta('Name darf nicht leer sein.'); return; }
+
+      drawing.title = trimmed;
+      drawing.isCustomTitle = true;
+      drawing.updatedAt = new Date().toISOString();
+            this._refreshPanelState();
+      this._setMeta('Umbenannt.');
+    }
+
+    async _deleteSelectedDrawing() {
+      const targetId = this._selectedDrawingId;
+      if (!targetId) { this._setMeta('Keine Markierung ausgewählt.'); return; }
+
+      const idx = this._drawings.findIndex((d) => d.id === targetId);
+      if (idx < 0) {
+        this._setMeta('Markierung nicht mehr vorhanden.');
         this._refreshPanelState();
-      });
-
-      const issueSel = panel.querySelector('[data-role="issuetype"]');
-      issueSel.innerHTML = '<option value="">Lade aktive ACC Subtypes ...</option>';
-      issueSel.addEventListener('change', () => {
-        const value = issueSel.value;
-        if (value) this._defaultIssueSubtypeId = value;
-      });
-
-      const toolSel = panel.querySelector('[data-role="toolselect"]');
-      toolSel.innerHTML = MARKUP_TOOL_DEFS
-        .map((tool) => `<option value="${tool.id}">${tool.label}</option>`)
-        .join('');
-      toolSel.value = this._activeToolId;
-      toolSel.addEventListener('change', () => {
-        this._activeToolId = toolSel.value || 'arrow';
-        this._applyActiveTool().catch((e) => this._setMeta('Werkzeug Fehler: ' + e.message));
-      });
-
-      const scaleRange = panel.querySelector('[data-role="scale"]');
-      scaleRange.addEventListener('input', () => {
-        const value = clamp(Number(scaleRange.value), MIN_MARKUP_SCALE, MAX_MARKUP_SCALE);
-        this._applyPropertyToSelectedDrawings((drawing) => {
-          drawing.scale = value;
-        }, false);
-      });
-      scaleRange.addEventListener('change', () => {
-        const value = clamp(Number(scaleRange.value), MIN_MARKUP_SCALE, MAX_MARKUP_SCALE);
-        this._applyPropertyToSelectedDrawings((drawing) => {
-          drawing.scale = value;
-        }, true);
-      });
-
-      const strokeRange = panel.querySelector('[data-role="strokewidth"]');
-      strokeRange.addEventListener('input', () => {
-        const value = clamp(Number(strokeRange.value), 1, 50);
-        this._applyPropertyToSelectedDrawings((drawing) => {
-          drawing.strokeWidth = value;
-        }, false);
-      });
-      strokeRange.addEventListener('change', () => {
-        const value = clamp(Number(strokeRange.value), 1, 50);
-        this._applyPropertyToSelectedDrawings((drawing) => {
-          drawing.strokeWidth = value;
-        }, true);
-      });
-
-      const rotationRange = panel.querySelector('[data-role="rotation"]');
-      rotationRange.addEventListener('input', () => {
-        const value = clamp(Number(rotationRange.value), 0, 360);
-        this._applyPropertyToSelectedDrawings((drawing) => {
-          drawing.rotation = value;
-        }, false);
-      });
-      rotationRange.addEventListener('change', () => {
-        const value = clamp(Number(rotationRange.value), 0, 360);
-        this._applyPropertyToSelectedDrawings((drawing) => {
-          drawing.rotation = value;
-        }, true);
-      });
-
-      // Panel initial an eine feste Position setzen (wie die anderen Panels)
-      panel.style.position = 'fixed';
-      panel.style.top = '80px';
-      panel.style.left = 'auto';
-      panel.style.right = '40px';
-
-      // Drag-Logik für das Zeichnen-Panel (über Header)
-      bindFloatingPanelDrag(panel, panel.querySelector('.elin-markup-panel__header'), {
-        constrainToViewport: true,
-        avoidTopSelector: '#header',
-        avoidLeftSelector: '#sidebar'
-      });
-
-      this.viewer.container.appendChild(panel);
-      this._panel = panel;
-      this._setMultiSelectMode(false);
-      this._refreshPanelState();
-    }
-
-    _setMultiSelectMode(on) {
-      this._multiSelectMode = !!on;
-      if (!this._panel) return;
-
-      const btn = this._panel.querySelector('button[data-action="multiselect"]');
-      if (btn) {
-        btn.classList.toggle('is-active', this._multiSelectMode);
-        btn.setAttribute('aria-pressed', String(this._multiSelectMode));
-        btn.textContent = this._multiSelectMode ? 'Mehrfachauswahl: An' : 'Mehrfachauswahl';
-      }
-
-      const select = this._panel.querySelector('[data-role="drawingselect"]');
-      if (!select) return;
-      select.multiple = this._multiSelectMode;
-      if (!this._multiSelectMode && this._selectedDrawingIds.length > 1) {
-        this._selectedDrawingIds = this._selectedDrawingIds.slice(-1);
-      }
-      this._syncSelectFromState();
-      this._refreshPanelState();
-    }
-
-    _updateSelectedDrawingsFromSelect() {
-      if (!this._panel) return;
-      const select = this._panel.querySelector('[data-role="drawingselect"]');
-      if (!select) return;
-
-      if (select.multiple) {
-        this._selectedDrawingIds = Array.from(select.selectedOptions)
-          .map((opt) => String(opt.value || '').trim())
-          .filter(Boolean);
-      } else {
-        const value = String(select.value || '').trim();
-        this._selectedDrawingIds = value ? [value] : [];
-      }
-      this._activeDrawingId = this._selectedDrawingIds.length > 0 ? this._selectedDrawingIds[this._selectedDrawingIds.length - 1] : '';
-    }
-
-    _syncSelectFromState() {
-      if (!this._panel) return;
-      const select = this._panel.querySelector('[data-role="drawingselect"]');
-      if (!select) return;
-
-      const selectedSet = new Set(this._selectedDrawingIds);
-      for (const option of Array.from(select.options)) {
-        option.selected = selectedSet.has(option.value);
-      }
-    }
-
-    _getSelectedDrawings() {
-      if (!Array.isArray(this._selectedDrawingIds) || this._selectedDrawingIds.length === 0) {
-        return [];
-      }
-      const selectedSet = new Set(this._selectedDrawingIds);
-      return this._drawings.filter((drawing) => selectedSet.has(drawing.id));
-    }
-
-    _buildExportSvg(drawing) {
-      const base = String((drawing && (drawing.baseDrawingSvg || drawing.drawingSvg || drawing.drawingJson)) || '').trim();
-      if (!base) return '';
-
-      const strokeWidth = clamp(Number(drawing && drawing.strokeWidth), 1, 50);
-      const scale = clamp(Number(drawing && drawing.scale), MIN_MARKUP_SCALE, MAX_MARKUP_SCALE);
-      const rotation = ((Number(drawing && drawing.rotation) % 360) + 360) % 360;
-      const withStroke = base.replace(/stroke-width\s*=\s*(["'])[^"']*\1/gi, `stroke-width="${strokeWidth}"`);
-
-      if ((Math.abs(scale - 1) < 1e-6) && (Math.abs(rotation) < 1e-6)) {
-        return withStroke;
-      }
-
-      const viewBox = parseSvgViewBox(withStroke);
-      if (!viewBox) {
-        return withStroke;
-      }
-
-      const cx = viewBox.minX + (viewBox.width / 2);
-      const cy = viewBox.minY + (viewBox.height / 2);
-      const transform = `translate(${cx} ${cy}) rotate(${rotation}) scale(${scale}) translate(${-cx} ${-cy})`;
-      return withStroke.replace(/<svg\b([^>]*)>([\s\S]*?)<\/svg>\s*$/i, (all, attrs, inner) => {
-        return `<svg${attrs}><g transform="${transform}">${inner}</g></svg>`;
-      });
-    }
-
-    _applyPropertyToSelectedDrawings(mutator, persist) {
-      const selected = this._getSelectedDrawings();
-      if (selected.length === 0) return;
-      for (const drawing of selected) {
-        mutator(drawing);
-        drawing.updatedAt = new Date().toISOString();
-      }
-      this._refreshPanelState();
-      if (persist) this._saveDrawingsToServer();
-    }
-
-    _togglePanel(forceOpen) {
-      if (!this._panel) return;
-      const open = (typeof forceOpen === 'boolean') ? forceOpen : (this._panel.style.display === 'none');
-      this._panel.style.display = open ? 'block' : 'none';
-      if (this._launcherBtn) this._launcherBtn.style.display = open ? 'none' : '';
-      if (open) {
-        this._loadIssueSubtypeOptions().catch((e) => console.warn('[ELIN-MARKUP] subtype refresh failed', e));
-      }
-      this._refreshPanelState();
-    }
-
-    _setMeta(text) {
-      if (!this._panel) return;
-      const meta = this._panel.querySelector('[data-role="meta"]');
-      if (meta) meta.textContent = text;
-    }
-
-    _refreshPanelState() {
-      if (!this._panel) return;
-
-      const toggleBtn = this._panel.querySelector('button[data-action="toggle-draw"]');
-      if (toggleBtn) toggleBtn.textContent = this._drawMode ? 'Zeichnen stoppen' : 'Zeichnen starten';
-
-      const toolSel = this._panel.querySelector('[data-role="toolselect"]');
-      if (toolSel) toolSel.value = this._activeToolId;
-
-      const select = this._panel.querySelector('[data-role="drawingselect"]');
-      if (!select) return;
-      select.innerHTML = '';
-
-      if (this._drawings.length === 0) {
-        const empty = document.createElement('option');
-        empty.value = '';
-        empty.textContent = 'Keine Markierungen';
-        select.appendChild(empty);
-        this._activeDrawingId = '';
-        this._selectedDrawingIds = [];
-        const selCountEmpty = this._panel.querySelector('[data-role="selcount"]');
-        if (selCountEmpty) selCountEmpty.textContent = '0';
-        this._setMeta('Keine Markierung gespeichert.');
         return;
       }
 
-      for (const drawing of this._drawings) {
-        const opt = document.createElement('option');
-        opt.value = drawing.id;
-        opt.textContent = drawing.title || drawing.id;
-        select.appendChild(opt);
+      const editIdx = idx - this._baseDrawingCount;
+      let needsFullReset = false;
+
+      if (editIdx >= 0) {
+        /* Edit-layer drawing: try to remove from MarkupsCore's internal array */
+        const core = this._markupsCore;
+        if (core && Array.isArray(core.markups) && editIdx < core.markups.length) {
+          try {
+            const markup = core.markups[editIdx];
+            /* Deselect if this is the selected markup */
+            if (core.selectedMarkup === markup && core.selectMarkup) {
+              core.selectMarkup(null);
+            }
+            /* Remove SVG element from DOM */
+            const svgNode = markup.shape || markup.markup;
+            if (svgNode && svgNode.parentNode) {
+              svgNode.parentNode.removeChild(svgNode);
+            }
+            /* Remove bounds/handles if any */
+            if (markup.boundingBox && markup.boundingBox.parentNode) {
+              markup.boundingBox.parentNode.removeChild(markup.boundingBox);
+            }
+            /* Remove from MarkupsCore internal array */
+            core.markups.splice(editIdx, 1);
+            this._knownEditLayerCount = Math.max(0, this._knownEditLayerCount - 1);
+            console.log('[ELIN-MARKUP] removed markup from edit layer at index', editIdx);
+          } catch (err) {
+            console.warn('[ELIN-MARKUP] failed to remove markup from MarkupsCore:', err);
+            needsFullReset = true;
+          }
+        } else {
+          console.warn('[ELIN-MARKUP] core.markups not accessible or index out of range');
+          needsFullReset = true;
+        }
+      } else {
+        /* Base (view-layer) drawing: can't remove from MarkupsCore view layer */
+        this._baseDrawingCount = Math.max(0, this._baseDrawingCount - 1);
+        needsFullReset = true;
       }
 
-      if (!this._activeDrawingId || !this._drawings.some((drawing) => drawing.id === this._activeDrawingId)) {
-        this._activeDrawingId = this._drawings[this._drawings.length - 1].id;
+      /* Remove from our data */
+      this._drawings.splice(idx, 1);
+      const fallback = this._drawings[idx] || this._drawings[idx - 1] || null;
+      this._selectedDrawingId = fallback ? fallback.id : '';
+      this._refreshPanelState();
+
+      if (needsFullReset && this._isPanelOpen) {
+        /* Can't surgically remove from view layer – do a full reset */
+        await this._enterEditWithMarkups();
       }
 
-      if (!this._selectedDrawingIds.length) {
-        this._selectedDrawingIds = [this._activeDrawingId];
-      }
-      this._selectedDrawingIds = this._selectedDrawingIds.filter((id) => this._drawings.some((drawing) => drawing.id === id));
-      if (!this._selectedDrawingIds.length) {
-        this._selectedDrawingIds = [this._activeDrawingId];
-      }
-
-      this._syncSelectFromState();
-
-      const selected = this._getSelectedDrawings();
-      const selCount = this._panel.querySelector('[data-role="selcount"]');
-      if (selCount) selCount.textContent = String(selected.length);
-
-      const deleteBtn = this._panel.querySelector('button[data-action="delete"]');
-      if (deleteBtn) deleteBtn.disabled = selected.length === 0;
-
-      const scales = selected.map((drawing) => Number(drawing.scale));
-      const avgScale = scales.length > 0
-        ? (scales.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 1), 0) / scales.length)
-        : 1;
-      const scaleRange = this._panel.querySelector('[data-role="scale"]');
-      if (scaleRange) scaleRange.value = String(clamp(avgScale, MIN_MARKUP_SCALE, MAX_MARKUP_SCALE));
-
-      const strokeValues = selected.map((drawing) => Number(drawing.strokeWidth));
-      const avgStroke = strokeValues.length > 0
-        ? (strokeValues.reduce((sum, value) => sum + (Number.isFinite(value) ? value : DEFAULT_MARKUP_STROKE_WIDTH), 0) / strokeValues.length)
-        : DEFAULT_MARKUP_STROKE_WIDTH;
-      const strokeRange = this._panel.querySelector('[data-role="strokewidth"]');
-      if (strokeRange) strokeRange.value = String(clamp(avgStroke, 1, 50));
-
-      const rotationValues = selected.map((drawing) => Number(drawing.rotation));
-      const avgRotation = rotationValues.length > 0
-        ? (rotationValues.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0) / rotationValues.length)
-        : 0;
-      const normalizedRotation = ((avgRotation % 360) + 360) % 360;
-      const rotationRange = this._panel.querySelector('[data-role="rotation"]');
-      if (rotationRange) rotationRange.value = String(Math.round(normalizedRotation));
-
-      this._setMeta(this._drawings.length + ' Markierung(en) lokal gespeichert.');
+      this._setMeta('Gelöscht.');
     }
 
-    _getActiveDrawing() {
-      if (this._activeDrawingId) {
-        const active = this._drawings.find((drawing) => drawing.id === this._activeDrawingId);
-        if (active) return active;
+    /* ── Auto-Titles ─────────────────────────────────────────── */
+    _normalizeDrawingCounters(raw) {
+      const base = { arrow: 0, freehand: 0, rectangle: 0, cloud: 0, text: 0 };
+      const src = (raw && typeof raw === 'object') ? raw : {};
+      for (const key of Object.keys(base)) {
+        const value = Number(src[key]);
+        base[key] = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
       }
-      const selected = this._getSelectedDrawings();
-      return selected.length > 0 ? selected[selected.length - 1] : null;
+      return base;
     }
 
-    _is2DModel() {
-      const model = this.viewer && this.viewer.model;
-      if (!model) return false;
-      try {
-        if (typeof model.is2d === 'function') return !!model.is2d();
-      } catch (e) { }
-      const data = model.getData && model.getData();
-      return !!(data && data.is2d);
+    _readPersistedDrawingCounters() {
+      const stampExt = this.viewer && this.viewer.getExtension ? this.viewer.getExtension('ElinStampExtension') : null;
+      if (stampExt && typeof stampExt.getDrawingCounters === 'function') {
+        return this._normalizeDrawingCounters(stampExt.getDrawingCounters());
+      }
+      return this._normalizeDrawingCounters(this._persistedDrawingCounters);
     }
 
+    _allocateDrawingTitle(toolId) {
+      const key = Object.prototype.hasOwnProperty.call(this._persistedDrawingCounters, toolId) ? toolId : 'freehand';
+      this._persistedDrawingCounters[key] = (this._persistedDrawingCounters[key] || 0) + 1;
+      return getToolLabel(key) + ' ' + this._persistedDrawingCounters[key];
+    }
+
+    /* ── Metadata ─────────────────────────────────────────────── */
     _resolveTreeCtx() {
       const ctx = (window.ELIN_TREE_CTX && typeof window.ELIN_TREE_CTX === 'object') ? window.ELIN_TREE_CTX : {};
       return {
@@ -541,438 +605,162 @@
       };
     }
 
-    _resolveProjectId() {
-      const fromTree = this._resolveTreeCtx().projectId;
-      if (fromTree) return fromTree;
-
-      try {
-        const query = new URLSearchParams(window.location.search || '');
-        const fromUrl = query.get('projectId') || query.get('bimProjectId') || '';
-        if (fromUrl) return fromUrl;
-      } catch (e) { }
-
-      const model = this.viewer && this.viewer.model;
-      const docNode = model && model.getDocumentNode ? model.getDocumentNode() : null;
-      const rawConfig = docNode && docNode.getRawConfig ? docNode.getRawConfig() : null;
-      const data = model && model.getData ? model.getData() : null;
-      const candidates = [
-        data && data.projectId,
-        data && data.loadOptions && data.loadOptions.projectId,
-        data && data.metadata && data.metadata.projectId,
-        model && model.myData && model.myData.projectId,
-        model && model.myData && model.myData.loadOptions && model.myData.loadOptions.projectId,
-        rawConfig && rawConfig.projectId,
-        rawConfig && rawConfig.project,
-        rawConfig && rawConfig['x-ads-project-id']
-      ];
-
-      for (const candidate of candidates) {
-        const value = candidate ? String(candidate).trim() : '';
-        if (value) return value;
-      }
-      return '';
-    }
-
-    _resolveHubId() {
-      const fromTree = this._resolveTreeCtx().hubId;
-      if (fromTree) return fromTree;
-
-      try {
-        const query = new URLSearchParams(window.location.search || '');
-        const fromUrl = query.get('hubId') || query.get('bimHubId') || '';
-        if (fromUrl) return fromUrl;
-      } catch (e) { }
-
-      const model = this.viewer && this.viewer.model;
-      const data = model && model.getData ? model.getData() : null;
-      const candidates = [
-        data && data.hubId,
-        data && data.loadOptions && data.loadOptions.hubId,
-        data && data.metadata && data.metadata.hubId,
-        model && model.myData && model.myData.hubId,
-        model && model.myData && model.myData.loadOptions && model.myData.loadOptions.hubId
-      ];
-
-      for (const candidate of candidates) {
-        const value = candidate ? String(candidate).trim() : '';
-        if (value) return value;
-      }
-      return '';
-    }
-
-    _getCurrentStorageKey() {
-      const model = this.viewer.model;
-      if (!model) return null;
-
-      let urn = '';
-      if (model.getSeedUrn && typeof model.getSeedUrn === 'function') urn = model.getSeedUrn() || '';
-      if (!urn && model.myData && model.myData.urn) urn = model.myData.urn;
-      if (!urn && model.loader && model.loader.svfUrn) urn = model.loader.svfUrn;
-      urn = normalizeStorageUrn(urn || 'unknownUrn');
-
-      const docNode = model.getDocumentNode && model.getDocumentNode();
-      const guid = (docNode && docNode.data && docNode.data.guid) ? docNode.data.guid : 'unknownView';
-      return 'elin_drawings_' + urn + '_' + guid;
-    }
-
-    async _toggleDrawMode() {
-      const core = await this._ensureMarkupsCore();
-      if (!core) throw new Error('Autodesk.Viewing.MarkupsCore konnte nicht geladen werden.');
-
-      if (!this._drawMode) {
-        if (core.show) core.show();
-        if (core.enterEditMode) core.enterEditMode();
-        this._drawMode = true;
-        await this._applyActiveTool(core);
-        this._setMeta('Zeichenmodus aktiv. Zeichnen Sie im Viewer und klicken Sie auf "Markierung übernehmen".');
-      } else {
-        if (core.leaveEditMode) core.leaveEditMode();
-        this._drawMode = false;
-        this._setMeta('Zeichenmodus beendet. Markups bleiben sichtbar.');
-      }
-      this._refreshPanelState();
-    }
-
-    async _applyActiveTool(coreInstance) {
-      const core = coreInstance || await this._ensureMarkupsCore();
-      if (!core || !this._drawMode) return;
-
-      const toolDef = MARKUP_TOOL_DEFS.find((tool) => tool.id === this._activeToolId) || MARKUP_TOOL_DEFS[0];
-      const markupsNs = Autodesk && Autodesk.Viewing && Autodesk.Viewing.Extensions
-        && Autodesk.Viewing.Extensions.Markups && Autodesk.Viewing.Extensions.Markups.Core
-        ? Autodesk.Viewing.Extensions.Markups.Core
-        : null;
-
-      if (markupsNs && toolDef && markupsNs[toolDef.ctor] && core.changeEditMode) {
-        core.changeEditMode(new markupsNs[toolDef.ctor](core));
-        return;
-      }
-      if (core.setEditMode) {
-        core.setEditMode(toolDef.id);
-        return;
-      }
-      if (core.selectTool) {
-        core.selectTool(toolDef.id);
-        return;
-      }
-      if (core.activateTool) {
-        core.activateTool(toolDef.id);
-        return;
-      }
-
-      throw new Error('Keine kompatible Werkzeug-API in MarkupsCore gefunden.');
-    }
-
-    _extractSvgData(core) {
-      if (!core) return '';
-      if (core.generateData) return String(core.generateData() || '').trim();
-      if (core.getData) return String(core.getData() || '').trim();
-      return '';
-    }
-
-    _clearCurrentMarkupLayer(core) {
-      if (!core) return;
-      if (core.clear) {
-        core.clear();
-        return;
-      }
-      if (core.clearMarkups) {
-        core.clearMarkups();
-      }
-    }
-
-    _buildMetadata(svgText) {
+    _buildMetadata(svgText, toolId) {
       const model = this.viewer.model;
       const docNode = model && model.getDocumentNode ? model.getDocumentNode() : null;
       const ctx = this._resolveTreeCtx();
-      const is2D = this._is2DModel();
-      const createdAt = new Date().toISOString();
-      const viewBox = parseSvgViewBox(svgText);
-
-      const camera = this.viewer.getState ? this.viewer.getState({ viewport: true, seedURN: true }) : {};
-      const nav = this.viewer.navigation;
-      const target = nav && nav.getTarget ? nav.getTarget() : new THREE.Vector3(0, 0, 0);
-
       return {
-        schemaVersion: 1,
+        schemaVersion: 2,
         sourceType: 'drawing',
-        is3D: !is2D,
-        toolId: this._activeToolId,
-        createdAt,
-        updatedAt: createdAt,
-        authorName: (window.USER_NAME || 'ACC Benutzer'),
+        toolId,
         hubId: ctx.hubId,
         projectId: ctx.projectId,
         itemId: ctx.itemId,
         versionId: ctx.versionId,
-        viewId: docNode && docNode.data && docNode.data.guid ? String(docNode.data.guid) : '',
-        viewName: docNode && docNode.data && docNode.data.name ? String(docNode.data.name) : 'ELIN Plan Prüfung',
-        linkedDocumentUrn: ctx.itemId ? ('urn:adsk.wipemea:dm.lineage:' + String(ctx.itemId).split(':').pop()) : '',
-        createdAtVersion: (() => {
-          const m = String(ctx.versionId || '').match(/[?&]version=(\d+)/i);
-          if (m && Number.isFinite(parseInt(m[1], 10))) return parseInt(m[1], 10);
-          return 1;
-        })(),
-        camera,
-        anchorWorld: {
-          x: Number(target.x) || 0,
-          y: Number(target.y) || 0,
-          z: Number(target.z) || 0
-        },
-        svgViewBox: viewBox
+        viewId: (docNode && docNode.data && docNode.data.guid) ? String(docNode.data.guid) : '',
+        viewName: (docNode && docNode.data && docNode.data.name) ? String(docNode.data.name) : ''
       };
     }
 
-    async _captureMarkup() {
-      const core = await this._ensureMarkupsCore();
-      if (!core) throw new Error('MarkupsCore nicht verfuegbar.');
+    /* ── UI: Launcher button ─────────────────────────────────── */
+    _createLauncherButton() {
+      const host = document.getElementById('header-actions');
+      if (!host) return;
 
-      const svgText = this._extractSvgData(core);
-      if (!svgText) {
-        throw new Error('Keine Markierung gefunden. Bitte erst zeichnen.');
-      }
+      const existing = document.getElementById('elin-markup-launcher-btn');
+      if (existing) existing.remove();
 
-      const meta = this._buildMetadata(svgText);
-      const toolDef = MARKUP_TOOL_DEFS.find((tool) => tool.id === this._activeToolId) || MARKUP_TOOL_DEFS[0];
-      const drawing = {
-        id: uid(),
-        title: toolDef.label + ' ' + (this._drawings.length + 1),
-        drawingJson: svgText,
-        drawingSvg: svgText,
-        baseDrawingSvg: svgText,
-        scale: 1,
-        rotation: 0,
-        strokeWidth: DEFAULT_MARKUP_STROKE_WIDTH,
-        ...meta
-      };
-
-      this._drawings.push(drawing);
-      this._activeDrawingId = drawing.id;
-      this._selectedDrawingIds = [drawing.id];
-      await this._saveDrawingsToServer();
-      this._refreshPanelState();
-      this._setMeta('Markierung übernommen, gespeichert und sichtbar belassen.');
-    }
-
-    _deleteActiveDrawing() {
-      this._deleteSelectedDrawings();
-    }
-
-    _deleteSelectedDrawings() {
-      const selectedSet = new Set(this._selectedDrawingIds);
-      if (selectedSet.size === 0 && this._activeDrawingId) selectedSet.add(this._activeDrawingId);
-      if (selectedSet.size === 0) return;
-
-      this._drawings = this._drawings.filter((drawing) => !selectedSet.has(drawing.id));
-      this._activeDrawingId = this._drawings.length > 0 ? this._drawings[this._drawings.length - 1].id : '';
-      this._selectedDrawingIds = this._activeDrawingId ? [this._activeDrawingId] : [];
-      this._saveDrawingsToServer();
-      this._refreshPanelState();
-    }
-
-    async _saveDrawingsToServer() {
-      const key = this._getCurrentStorageKey();
-      if (!key) return;
-      const res = await fetch('/api/drawings/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, drawings: this._drawings })
+      const btn = document.createElement('button');
+      btn.id = 'elin-markup-launcher-btn';
+      btn.type = 'button';
+      btn.className = 'header-btn elin-header-tool-btn elin-markup-launcher-btn';
+      btn.textContent = 'ELIN Zeichnen';
+      btn.title = 'Zeichnen/Markieren öffnen';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._togglePanel().catch((err) => this._setMeta('Fehler: ' + err.message));
       });
-      if (!res.ok) {
-        const txt = await res.text();
-        console.warn('[ELIN-MARKUP] drawings save failed', res.status, txt);
-      }
+      host.appendChild(btn);
+      this._launcherBtn = btn;
     }
 
-    async _loadDrawingsFromServer() {
-      const key = this._getCurrentStorageKey();
-      if (!key) return;
-      const res = await fetch('/api/drawings/load?key=' + encodeURIComponent(key), { cache: 'no-store' });
-      if (!res.ok) {
-        const txt = await res.text();
-        console.warn('[ELIN-MARKUP] drawings load failed', res.status, txt);
-        return;
-      }
-      const out = await res.json();
-      const arr = out && Array.isArray(out.drawings) ? out.drawings : [];
-      this._drawings = arr.map((drawing, index) => {
-        const normalized = { ...drawing };
-        if (!normalized.id) normalized.id = uid() + '-' + index;
-        if (!normalized.title) normalized.title = 'Markierung ' + (index + 1);
-        normalized.baseDrawingSvg = String(normalized.baseDrawingSvg || normalized.drawingSvg || normalized.drawingJson || '').trim();
-        normalized.drawingSvg = normalized.baseDrawingSvg;
-        normalized.drawingJson = normalized.baseDrawingSvg;
-        normalized.scale = Number.isFinite(Number(normalized.scale)) ? Number(normalized.scale) : 1;
-        normalized.rotation = Number.isFinite(Number(normalized.rotation)) ? Number(normalized.rotation) : 0;
-        normalized.strokeWidth = Number.isFinite(Number(normalized.strokeWidth)) ? Number(normalized.strokeWidth) : DEFAULT_MARKUP_STROKE_WIDTH;
-        normalized.svgViewBox = parseSvgViewBox(normalized.baseDrawingSvg) || normalized.svgViewBox || null;
-        return normalized;
+    /* ── UI: Panel ────────────────────────────────────────────── */
+    _createPanel() {
+      const panel = document.createElement('div');
+      panel.className = 'elin-markup-panel';
+      panel.style.display = 'none';
+
+      panel.innerHTML = [
+        '<div class="elin-markup-panel__header">',
+        '  <div class="elin-markup-panel__title">ELIN Zeichnen/Markieren</div>',
+        '  <button class="elin-btn elin-btn--ghost" type="button" data-action="close">\u2715</button>',
+        '</div>',
+        '<div class="elin-markup-panel__body">',
+        '  <div class="elin-markup-panel__section">',
+        '    <div class="elin-markup-panel__label">Werkzeug</div>',
+        '    <select class="elin-select" data-role="toolselect"></select>',
+        '  </div>',
+        '  <div class="elin-markup-panel__section">',
+        '    <div class="elin-markup-panel__label">Gespeicherte Markierungen</div>',
+        '    <select class="elin-select" data-role="drawingselect" size="6"></select>',
+        '  </div>',
+        '  <div class="elin-markup-panel__actions">',
+        '    <button class="elin-btn" type="button" data-action="rename">Umbenennen</button>',
+        '    <button class="elin-btn elin-btn--danger" type="button" data-action="delete">Löschen</button>',
+        '  </div>',
+        '  <div class="elin-markup-panel__meta" data-role="meta">Bereit.</div>',
+        '</div>'
+      ].join('\n');
+
+      /* Tool dropdown */
+      const toolSel = panel.querySelector('[data-role="toolselect"]');
+      toolSel.innerHTML = MARKUP_TOOL_DEFS.map((t) => '<option value="' + t.id + '">' + t.label + '</option>').join('');
+      toolSel.value = this._activeToolId;
+      toolSel.addEventListener('change', () => {
+        const prevTool = this._activeToolId;
+        this._activeToolId = toolSel.value || 'arrow';
+        if (this._isEditMode) {
+          /* Sync list when leaving text tool (was skipped during text editing) */
+          if (prevTool === 'text') this._syncLiveMarkupsToList();
+          this._applyActiveTool().catch((err) => this._setMeta('Werkzeug Fehler: ' + err.message));
+        }
       });
-      this._activeDrawingId = this._drawings.length > 0 ? this._drawings[this._drawings.length - 1].id : '';
-      this._selectedDrawingIds = this._activeDrawingId ? [this._activeDrawingId] : [];
+
+      /* Drawing list */
+      const drawingSel = panel.querySelector('[data-role="drawingselect"]');
+      drawingSel.addEventListener('change', () => {
+        this._selectedDrawingId = String(drawingSel.value || '').trim();
+        this._refreshPanelState();
+      });
+
+      /* Action buttons */
+      panel.addEventListener('click', (ev) => {
+        if (safeClosest(ev.target, '[data-action="close"]')) {
+          this._togglePanel(false).catch((err) => this._setMeta('Fehler: ' + err.message));
+        } else if (safeClosest(ev.target, '[data-action="rename"]')) {
+          this._renameSelectedDrawing().catch((err) => this._setMeta('Fehler: ' + err.message));
+        } else if (safeClosest(ev.target, '[data-action="delete"]')) {
+          this._deleteSelectedDrawing().catch((err) => this._setMeta('Fehler: ' + err.message));
+        }
+      });
+
+      /* Position and drag */
+      panel.style.position = 'fixed';
+      panel.style.top = '80px';
+      panel.style.right = '40px';
+      panel.style.left = 'auto';
+      bindFloatingPanelDrag(panel, panel.querySelector('.elin-markup-panel__header'), {
+        constrainToViewport: true,
+        avoidTopSelector: '#header',
+        avoidLeftSelector: '#sidebar'
+      });
+
+      this.viewer.container.appendChild(panel);
+      this._panel = panel;
       this._refreshPanelState();
     }
 
-    async _loadIssueSubtypeOptions() {
-      const requestSeq = ++this._issueSubtypeRequestSeq;
-      const hubId = this._resolveHubId();
-      const projectId = this._resolveProjectId();
-      const sel = this._panel ? this._panel.querySelector('[data-role="issuetype"]') : null;
+    /* ── UI: Panel state ─────────────────────────────────────── */
+    _refreshPanelState() {
+      if (!this._panel) return;
 
-      if (sel) {
-        sel.innerHTML = '<option value="">Lade aktive ACC Subtypes ...</option>';
+      const toolSel = this._panel.querySelector('[data-role="toolselect"]');
+      if (toolSel) toolSel.value = this._activeToolId;
+
+      const drawingSel = this._panel.querySelector('[data-role="drawingselect"]');
+      if (drawingSel) {
+        drawingSel.innerHTML = '';
+        if (this._drawings.length === 0) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = 'Keine Markierungen';
+          drawingSel.appendChild(opt);
+        } else {
+          for (const d of this._drawings) {
+            const opt = document.createElement('option');
+            opt.value = d.id;
+            opt.textContent = d.title || d.id;
+            opt.selected = (d.id === this._selectedDrawingId);
+            drawingSel.appendChild(opt);
+          }
+        }
       }
 
-      if (!projectId) {
-        if (sel) sel.innerHTML = '<option value="">ACC Kontext wählen</option>';
-        return;
-      }
-
-      const primaryUrl = hubId
-        ? `/api/hubs/${encodeURIComponent(hubId)}/projects/${encodeURIComponent(projectId)}/issuetypes`
-        : '';
-      const fallbackUrl = `/api/issues/types?projectId=${encodeURIComponent(projectId)}`;
-
-      let response = null;
-      if (primaryUrl) {
-        response = await fetch(primaryUrl, { cache: 'no-store' });
-      }
-      if (!response || !response.ok) {
-        response = await fetch(fallbackUrl, { cache: 'no-store' });
-      }
-
-      if (!response.ok) {
-        if (sel) sel.innerHTML = '<option value="">ACC Subtypes konnten nicht geladen werden</option>';
-        return;
-      }
-
-      const out = await response.json();
-      if (requestSeq !== this._issueSubtypeRequestSeq) return;
-
-      this._issueSubtypeOptions = Array.isArray(out && out.options)
-        ? out.options.filter((opt) => opt && opt.value).map((opt) => ({
-          value: String(opt.value),
-          label: String(opt.label || opt.value)
-        }))
-        : [];
-
-      this._defaultIssueSubtypeId = (out && out.defaultSubtypeId) ? String(out.defaultSubtypeId) : (this._issueSubtypeOptions[0] ? String(this._issueSubtypeOptions[0].value) : '');
-
-      if (!sel) return;
-      sel.innerHTML = '';
-
-      if (this._issueSubtypeOptions.length === 0) {
-        sel.innerHTML = '<option value="">Keine aktiven Subtypes gefunden</option>';
-        return;
-      }
-
-      for (const opt of this._issueSubtypeOptions) {
-        const option = document.createElement('option');
-        option.value = String(opt.value || '');
-        option.textContent = String(opt.label || opt.value || '');
-        sel.appendChild(option);
-      }
-      sel.value = this._defaultIssueSubtypeId;
+      const hasSel = !!this._selectedDrawingId;
+      const renameBtn = this._panel.querySelector('[data-action="rename"]');
+      const delBtn = this._panel.querySelector('[data-action="delete"]');
+      if (renameBtn) renameBtn.disabled = !hasSel;
+      if (delBtn) delBtn.disabled = !hasSel;
     }
 
-    _convertDrawingToStampPayload(drawing) {
-      const is2D = !drawing.is3D;
-      const subtypeId = this._defaultIssueSubtypeId || (this._issueSubtypeOptions[0] ? this._issueSubtypeOptions[0].value : '');
-      if (!subtypeId) throw new Error('Kein aktiver ACC Subtype verfügbar.');
-      if (!drawing.projectId || !drawing.hubId || !drawing.itemId || !drawing.versionId) {
-        throw new Error('Strict Mode: hubId/projectId/itemId/versionId fehlen. Bitte zuerst Datei im Baum auswaehlen.');
-      }
-
-      const exportSvg = this._buildExportSvg(drawing);
-      const viewBox = drawing.svgViewBox || parseSvgViewBox(exportSvg) || parseSvgViewBox(drawing.baseDrawingSvg || drawing.drawingSvg) || { minX: 0, minY: 0, width: 1, height: 1 };
-      const centerX = viewBox.minX + (viewBox.width / 2);
-      const centerY = viewBox.minY + (viewBox.height / 2);
-
-      const model = this.viewer.model;
-      const data = model && model.getData ? model.getData() : null;
-      const bbox = data && data.bbox ? data.bbox : null;
-      const minX = bbox && bbox.min ? Number(bbox.min.x) : 0;
-      const minY = bbox && bbox.min ? Number(bbox.min.y) : 0;
-      const width = bbox && bbox.max ? Math.max(1e-6, Number(bbox.max.x) - Number(bbox.min.x)) : 1;
-      const height = bbox && bbox.max ? Math.max(1e-6, Number(bbox.max.y) - Number(bbox.min.y)) : 1;
-
-      const normX = Math.max(0, Math.min(1, (centerX - minX) / width));
-      const normY = Math.max(0, Math.min(1, (centerY - minY) / height));
-      const pageWidth = Number(data && data.metadata && (data.metadata.page_width || data.metadata.pageWidth || data.metadata.width)) || width;
-      const pageHeight = Number(data && data.metadata && (data.metadata.page_height || data.metadata.pageHeight || data.metadata.height)) || height;
-
-      const accPosition2D = {
-        x: Math.round(normX * pageWidth * 1000) / 1000,
-        y: Math.round(normY * pageHeight * 1000) / 1000,
-        z: 0
-      };
-
-      const world3D = drawing.anchorWorld || { x: 0, y: 0, z: 0 };
-      const linkedType = is2D ? 'TwoDRasterPushpin' : 'ThreeDVectorPushpin';
-
-      return {
-        id: drawing.id,
-        stampKey: 'zeichnung',
-        stampLabel: 'Markierung',
-        title: 'ELIN Markierung: ' + (drawing.title || drawing.id),
-        description: 'Zeichnung aus ELIN Viewer',
-        issueSubtypeId: String(subtypeId),
-        color: '#C00000',
-        text: drawing.title || '',
-        scale: 1,
-        is3D: !is2D,
-        linkedDocumentType: linkedType,
-        position: is2D ? accPosition2D : world3D,
-        accPosition: is2D ? accPosition2D : world3D,
-        accNormalizedPosition: is2D ? { x: normX, y: normY, z: 0 } : world3D,
-        worldPosition: world3D,
-        dbWorld: world3D,
-        viewId: drawing.viewId,
-        viewName: drawing.viewName,
-        projectId: drawing.projectId,
-        hubId: drawing.hubId,
-        versionId: drawing.versionId,
-        versionUrn: drawing.versionId,
-        version: Number(drawing.createdAtVersion) || 1,
-        createdAtVersion: Number(drawing.createdAtVersion) || 1,
-        itemId: drawing.itemId,
-        containerId: drawing.issuesContainerId || null,
-        linkedDocumentUrn: drawing.linkedDocumentUrn,
-        stampSvg: String(exportSvg || drawing.drawingSvg || ''),
-        stampViewBox: viewBox.minX + ' ' + viewBox.minY + ' ' + viewBox.width + ' ' + viewBox.height,
-        accMarkupSvg: String(exportSvg || drawing.drawingSvg || ''),
-        stampWidth: Number(viewBox.width) || 1,
-        stampHeight: Number(viewBox.height) || 1
-      };
+    _setMeta(text) {
+      if (!this._panel) return;
+      const el = this._panel.querySelector('[data-role="meta"]');
+      if (el) el.textContent = String(text || '');
     }
 
-    async _sendActiveToAcc(mode) {
-      const active = this._getActiveDrawing();
-      if (!active) throw new Error('Keine Markierung ausgewählt.');
-
-      const stampPayload = this._convertDrawingToStampPayload(active);
-      const endpoint = mode === 'markup' ? '/api/markups/create' : '/api/issues/create';
-      const body = {
-        hubId: stampPayload.hubId,
-        projectId: stampPayload.projectId,
-        stamps: [stampPayload]
-      };
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(out && out.message ? out.message : ('HTTP ' + res.status));
-      }
-
-      this._setMeta(out && out.message ? out.message : 'Erfolgreich an ACC gesendet.');
-      alert(out && out.message ? out.message : 'Erfolgreich an ACC gesendet.');
-    }
-
+    /* ── Styles ───────────────────────────────────────────────── */
     _injectStyles() {
       if (document.getElementById('elin-markup-extension-styles')) {
         this._styleEl = document.getElementById('elin-markup-extension-styles');
@@ -1006,8 +794,6 @@
           color: #000;
         }
 
-        .elin-range { width: 100%; }
-
         .elin-markup-launcher-btn {
           position: static;
           z-index: auto;
@@ -1017,7 +803,7 @@
           position: absolute;
           top: 48px;
           left: 10px;
-          width: 420px;
+          width: 340px;
           max-height: 75%;
           max-width: calc(100% - 20px);
           z-index: 10001;
@@ -1033,11 +819,11 @@
         .elin-markup-panel__header {
           display: flex;
           align-items: center;
-          justify-content: flex-start;
           gap: 8px;
           padding: 8px 10px;
           border-bottom: 1px solid #eee;
           background: #fff;
+          cursor: move;
         }
 
         .elin-markup-panel__title {
@@ -1050,26 +836,29 @@
           padding: 10px;
           display: flex;
           flex-direction: column;
+          gap: 10px;
           overflow: auto;
-          gap: 8px;
         }
 
-        .elin-markup-panel__row {
-          display: grid;
-          gap: 6px;
-          grid-template-columns: 1fr 1fr;
-          align-items: center;
-        }
-
-        .elin-markup-panel__row--single {
-          grid-template-columns: 1fr;
+        .elin-markup-panel__section {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
         }
 
         .elin-markup-panel__label {
-          grid-column: 1 / -1;
           font-size: 12px;
           font-weight: 600;
           color: #333;
+        }
+
+        .elin-markup-panel__actions {
+          display: flex;
+          gap: 6px;
+        }
+        .elin-markup-panel__actions .elin-btn {
+          flex: 1;
+          text-align: center;
         }
 
         .elin-markup-panel__meta {
@@ -1081,28 +870,13 @@
           padding: 7px 8px;
         }
 
-        .elin-markup-panel__value {
-          font-size: 12px;
-          color: #223;
-          background: #f3f7fb;
-          border: 1px solid #e1e8ef;
-          border-radius: 8px;
-          padding: 6px 8px;
-        }
-
-        .elin-btn--toggle.is-active {
-          border-color: #005eb8;
-          background: #e9f4ff;
-          color: #005eb8;
-        }
-
         @media (max-width: 1400px) {
           .elin-markup-panel {
             left: 10px;
             right: auto;
             bottom: 10px;
             top: auto;
-            width: min(360px, calc(100vw - 20px));
+            width: min(340px, calc(100vw - 20px));
           }
         }
       `;
