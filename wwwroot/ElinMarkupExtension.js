@@ -234,14 +234,6 @@
       if (!this._panel) return;
       this._detachMarkupChangeListener();
 
-      console.log('[ELIN-MARKUP DEBUG] close panel start', {
-        isEditMode: this._isEditMode,
-        drawingsCount: this._drawings.length,
-        baseDrawingCount: this._baseDrawingCount,
-        knownEditLayerCount: this._knownEditLayerCount,
-        activeToolId: this._activeToolId
-      });
-
       /* Final sync before conversion: do this unconditionally while edit mode is active.
          Relying on history events or the debounce timer is not sufficient because users can
          close the panel immediately after drawing, before any pending sync has run. */
@@ -301,13 +293,6 @@
 
         const listDrawings = this._drawings.slice(this._baseDrawingCount);
         const sourceCount = Math.max(currentParts.length, listDrawings.length);
-        console.log('[ELIN-MARKUP DEBUG] close panel conversion sources', {
-          currentPartsCount: currentParts.length,
-          listDrawingsCount: listDrawings.length,
-          markupWorldPositionsCount: markupWorldPositions.length,
-          sourceCount,
-          stampCountBefore: Array.isArray(stampExt._stamps) ? stampExt._stamps.length : 'n/a'
-        });
         for (let i = 0; i < sourceCount; i++) {
           const svg = currentParts[i] || (listDrawings[i] && listDrawings[i].svg) || '';
           if (!svg) continue;
@@ -338,12 +323,6 @@
             worldPos: markupWorldPositions[i] || null,
             save: false
           });
-          console.log('[ELIN-MARKUP DEBUG] converted markup to stamp', {
-            index: i,
-            label: title,
-            toolId: toolId || 'freehand',
-            stampCountNow: Array.isArray(stampExt._stamps) ? stampExt._stamps.length : 'n/a'
-          });
           convertedCount++;
         }
         if (convertedCount > 0) {
@@ -351,18 +330,8 @@
             stampExt.setDrawingCounters(nextCounters, false);
           }
           this._persistedDrawingCounters = nextCounters;
-          console.log('[ELIN-MARKUP DEBUG] conversion summary', {
-            convertedCount,
-            stampCountBeforeSave: Array.isArray(stampExt._stamps) ? stampExt._stamps.length : 'n/a',
-            libraryCountBeforeSave: Array.isArray(stampExt._stamps) ? stampExt._stamps.filter((s) => (s.sourceType || 'library') === 'library').length : 'n/a',
-            drawingCountBeforeSave: Array.isArray(stampExt._stamps) ? stampExt._stamps.filter((s) => s.sourceType === 'drawing').length : 'n/a'
-          });
           if (stampExt._saveStampsToServer) await stampExt._saveStampsToServer();
-        } else {
-          console.log('[ELIN-MARKUP DEBUG] conversion produced no stamps');
         }
-      } else {
-        console.warn('[ELIN-MARKUP DEBUG] stamp extension missing during close conversion');
       }
 
       /* Clear MarkupsCore - drawings are now stamps */

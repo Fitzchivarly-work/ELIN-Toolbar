@@ -1293,15 +1293,7 @@
     async _onModelRootLoaded() {
       this._clearAllStampsDom();
       this._clearSelection();
-      console.log('[ELIN-STAMP DEBUG] model root loaded: starting stamp reload', {
-        existingStampCount: this._stamps.length
-      });
       await this._loadStampsFromServer();
-      console.log('[ELIN-STAMP DEBUG] model root loaded: reload finished', {
-        loadedStampCount: this._stamps.length,
-        libraryCount: this._stamps.filter((s) => (s.sourceType || 'library') === 'library').length,
-        drawingCount: this._stamps.filter((s) => s.sourceType === 'drawing').length
-      });
       this._loadIssueSubtypeOptions();
       this._updateAllStamps();
       this._ensureLibraryLoaded();
@@ -1530,19 +1522,6 @@
         referenceZoom: s.referenceZoom || 1  // Für absolute Skalierung
       }));
 
-      console.log('[ELIN-STAMP DEBUG] saving stamps', {
-        key,
-        totalCount: payload.length,
-        libraryCount: payload.filter((s) => (s.sourceType || 'library') === 'library').length,
-        drawingCount: payload.filter((s) => s.sourceType === 'drawing').length,
-        lastItems: payload.slice(-5).map((s) => ({
-          label: s.label,
-          sourceType: s.sourceType,
-          stampKey: s.stampKey,
-          drawingToolId: s.drawingToolId
-        }))
-      });
-
       try {
         const res = await fetch('/api/stamps/save', {
           method: 'POST',
@@ -1552,8 +1531,6 @@
         if (!res.ok) {
           const txt = await res.text();
           console.warn('ELIN: Could not save stamps to server', res.status, txt);
-        } else {
-          console.log('[ELIN-STAMP DEBUG] save completed', { key, count: payload.length });
         }
       } catch (e) {
         console.warn('ELIN: Could not save stamps to server', e);
@@ -1577,12 +1554,6 @@
       const keyCandidates = Array.from(new Set([normalizedKey, legacyKey].filter(Boolean)));
       if (keyCandidates.length === 0) return;
 
-      console.log('[ELIN-STAMP DEBUG] loading stamps', {
-        normalizedKey,
-        legacyKey,
-        keyCandidates
-      });
-
       try {
         let arr = [];
         let loadedDrawingCounters = null;
@@ -1599,12 +1570,6 @@
           loadedDrawingCounters = out && out.drawingCounters && typeof out.drawingCounters === 'object'
             ? out.drawingCounters
             : null;
-          console.log('[ELIN-STAMP DEBUG] load candidate result', {
-            key,
-            totalCount: arr.length,
-            libraryCount: arr.filter((s) => (s.sourceType || 'library') === 'library').length,
-            drawingCount: arr.filter((s) => s && s.sourceType === 'drawing').length
-          });
           if (arr.length > 0 || loadedDrawingCounters) {
             // Migrate legacy key to normalized key in-place for future loads.
             if (key !== normalizedKey && normalizedKey) {
@@ -1624,11 +1589,6 @@
 
         if (!Array.isArray(arr)) return;
         this._drawingCounters = this._normalizeDrawingCounters(loadedDrawingCounters || this._inferDrawingCountersFromStamps(arr));
-        console.log('[ELIN-STAMP DEBUG] creating stamp instances from loaded data', {
-          totalCount: arr.length,
-          libraryCount: arr.filter((s) => (s.sourceType || 'library') === 'library').length,
-          drawingCount: arr.filter((s) => s && s.sourceType === 'drawing').length
-        });
 
         for (const d of arr) {
           if (!d || (!d.stampKey && d.sourceType !== 'drawing')) continue;
@@ -1655,11 +1615,6 @@
             referenceZoom: d.referenceZoom || this._getCurrentZoomFactor()
           }, false);
         }
-        console.log('[ELIN-STAMP DEBUG] load complete in memory', {
-          totalCount: this._stamps.length,
-          libraryCount: this._stamps.filter((s) => (s.sourceType || 'library') === 'library').length,
-          drawingCount: this._stamps.filter((s) => s.sourceType === 'drawing').length
-        });
       } catch (e) {
         console.warn('ELIN: Could not load/parse saved stamps from server', e);
         this._drawingCounters = emptyDrawingCounters();
