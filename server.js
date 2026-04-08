@@ -785,7 +785,7 @@ async function postContainerMarkup({ token, projectId, stamp, issueId, issuesCon
 let app = express();
 app.use(express.static('wwwroot'));
 app.use(session({ secret: SERVER_SESSION_SECRET, maxAge: 24 * 60 * 60 * 1000 }));
-app.use(express.json()); 
+app.use(express.json({ limit: '25mb' })); 
 
 app.use(require('./routes/auth.js'));
 app.use(require('./routes/hubs.js'));

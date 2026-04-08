@@ -234,10 +234,18 @@
       if (!this._panel) return;
       this._detachMarkupChangeListener();
 
-      /* Final sync before conversion: live-sync is debounced for drawing tools and skipped
-         during inline text editing. On immediate panel close, the newest markup may still be
-         present in MarkupsCore but not yet represented in this._drawings. */
-      if (this._hasPendingEdits && this._isEditMode) {
+      console.log('[ELIN-MARKUP DEBUG] close panel start', {
+        isEditMode: this._isEditMode,
+        drawingsCount: this._drawings.length,
+        baseDrawingCount: this._baseDrawingCount,
+        knownEditLayerCount: this._knownEditLayerCount,
+        activeToolId: this._activeToolId
+      });
+
+      /* Final sync before conversion: do this unconditionally while edit mode is active.
+         Relying on history events or the debounce timer is not sufficient because users can
+         close the panel immediately after drawing, before any pending sync has run. */
+      if (this._isEditMode) {
         this._syncLiveMarkupsToList();
       }
       this._hasPendingEdits = false;
@@ -274,31 +282,67 @@
         }
       }
 
-      /* Convert new edit-layer drawings to stamps */
+      /* Convert edit-layer markups to stamps.
+         Use the current MarkupsCore SVG payload as source of truth because the live list in
+         this._drawings can legitimately lag behind or miss the latest markup. */
       let convertedCount = 0;
       const nextCounters = { ...this._persistedDrawingCounters };
       const stampExt = this.viewer.getExtension('ElinStampExtension');
       if (stampExt && typeof stampExt.addDrawingStamp === 'function') {
-        const newDrawings = this._drawings.slice(this._baseDrawingCount);
-        for (let i = 0; i < newDrawings.length; i++) {
-          const d = newDrawings[i];
-          if (!d || !d.svg) continue;
-          if (Object.prototype.hasOwnProperty.call(nextCounters, d.toolId || '')) {
-            const toolKey = d.toolId;
-            const match = String(d.title || '').match(/(\d+)\s*$/);
-            const index = match ? parseInt(match[1], 10) : 0;
-            if (Number.isFinite(index) && index > nextCounters[toolKey]) nextCounters[toolKey] = index;
+        let currentParts = [];
+        if (core) {
+          try {
+            const svgPayload = core.generateData ? String(core.generateData() || '').trim() : String((core.getData && core.getData()) || '').trim();
+            currentParts = splitSvgPayload(svgPayload);
+          } catch (_) {
+            currentParts = [];
           }
-          const vb = d.svgViewBox
-            ? (d.svgViewBox.minX + ' ' + d.svgViewBox.minY + ' ' + d.svgViewBox.width + ' ' + d.svgViewBox.height)
+        }
+
+        const listDrawings = this._drawings.slice(this._baseDrawingCount);
+        const sourceCount = Math.max(currentParts.length, listDrawings.length);
+        console.log('[ELIN-MARKUP DEBUG] close panel conversion sources', {
+          currentPartsCount: currentParts.length,
+          listDrawingsCount: listDrawings.length,
+          markupWorldPositionsCount: markupWorldPositions.length,
+          sourceCount,
+          stampCountBefore: Array.isArray(stampExt._stamps) ? stampExt._stamps.length : 'n/a'
+        });
+        for (let i = 0; i < sourceCount; i++) {
+          const svg = currentParts[i] || (listDrawings[i] && listDrawings[i].svg) || '';
+          if (!svg) continue;
+
+          const existing = listDrawings[i] || null;
+          const toolId = existing && existing.toolId ? existing.toolId : inferToolIdFromSvg(svg, this._activeToolId);
+          let title = existing && existing.title ? existing.title : '';
+          if (!title) {
+            const titleKey = Object.prototype.hasOwnProperty.call(nextCounters, toolId) ? toolId : 'freehand';
+            nextCounters[titleKey] = (nextCounters[titleKey] || 0) + 1;
+            title = getToolLabel(titleKey) + ' ' + nextCounters[titleKey];
+          } else if (Object.prototype.hasOwnProperty.call(nextCounters, toolId || '')) {
+            const match = String(title).match(/(\d+)\s*$/);
+            const index = match ? parseInt(match[1], 10) : 0;
+            if (Number.isFinite(index) && index > nextCounters[toolId]) nextCounters[toolId] = index;
+          }
+
+          const svgViewBox = (existing && existing.svgViewBox) || parseSvgViewBox(svg);
+          const vb = svgViewBox
+            ? (svgViewBox.minX + ' ' + svgViewBox.minY + ' ' + svgViewBox.width + ' ' + svgViewBox.height)
             : '0 0 1 1';
+
           stampExt.addDrawingStamp({
-            svg: d.svg,
+            svg,
             viewBox: vb,
-            toolId: d.toolId || 'freehand',
-            label: d.title || '',
+            toolId: toolId || 'freehand',
+            label: title,
             worldPos: markupWorldPositions[i] || null,
             save: false
+          });
+          console.log('[ELIN-MARKUP DEBUG] converted markup to stamp', {
+            index: i,
+            label: title,
+            toolId: toolId || 'freehand',
+            stampCountNow: Array.isArray(stampExt._stamps) ? stampExt._stamps.length : 'n/a'
           });
           convertedCount++;
         }
@@ -307,9 +351,18 @@
             stampExt.setDrawingCounters(nextCounters, false);
           }
           this._persistedDrawingCounters = nextCounters;
-          console.log('[ELIN-MARKUP] converted', convertedCount, 'drawings to stamps');
+          console.log('[ELIN-MARKUP DEBUG] conversion summary', {
+            convertedCount,
+            stampCountBeforeSave: Array.isArray(stampExt._stamps) ? stampExt._stamps.length : 'n/a',
+            libraryCountBeforeSave: Array.isArray(stampExt._stamps) ? stampExt._stamps.filter((s) => (s.sourceType || 'library') === 'library').length : 'n/a',
+            drawingCountBeforeSave: Array.isArray(stampExt._stamps) ? stampExt._stamps.filter((s) => s.sourceType === 'drawing').length : 'n/a'
+          });
           if (stampExt._saveStampsToServer) await stampExt._saveStampsToServer();
+        } else {
+          console.log('[ELIN-MARKUP DEBUG] conversion produced no stamps');
         }
+      } else {
+        console.warn('[ELIN-MARKUP DEBUG] stamp extension missing during close conversion');
       }
 
       /* Clear MarkupsCore - drawings are now stamps */
