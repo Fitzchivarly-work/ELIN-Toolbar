@@ -64,6 +64,12 @@ body, html {
     box-shadow: 0 0 0 3px rgba(255,255,255,0.14);
 }
 
+.elin-header-tool-btn.is-busy,
+.elin-header-tool-btn:disabled {
+    opacity: 0.72;
+    cursor: wait;
+}
+
 #sidebar {
     width: min(26rem, 30vw);
     left: 0;

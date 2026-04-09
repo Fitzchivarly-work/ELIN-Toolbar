@@ -1,6 +1,7 @@
 const express = require('express');
 const session = require('cookie-session');
 const path = require('path');
+const { authRefreshMiddleware } = require('./services/aps.js');
 const { PORT, SERVER_SESSION_SECRET } = require('./config.js');
 const createStorageRouter = require('./routes/storage.js');
 const SERVER_BUILD = '2026-03-04-2d-markup-stable';
@@ -75,6 +76,378 @@ function normalizeHubId(hubId) {
     const raw = String(hubId).trim();
     if (!raw) return '';
     return raw.startsWith('b.') ? raw : `b.${raw}`;
+}
+
+function ensurePdfFileName(fileName, fallback = 'ELIN-Export.pdf') {
+    const raw = String(fileName || '').trim() || fallback;
+    const sanitized = raw
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '-')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const withName = sanitized || fallback;
+    if (/\.pdf$/i.test(withName)) return withName;
+    return withName.replace(/\.[^.]+$/i, '') + '.pdf';
+}
+
+function decodePdfBase64(pdfBase64) {
+    const raw = String(pdfBase64 || '').trim().replace(/^data:application\/pdf;base64,/i, '');
+    if (!raw) throw new Error('PDF-Daten fehlen.');
+    return Buffer.from(raw, 'base64');
+}
+
+function parseOssObjectId(objectId) {
+    const raw = String(objectId || '').trim();
+    const prefix = 'urn:adsk.objects:os.object:';
+    const storagePath = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+    const slashIndex = storagePath.indexOf('/');
+    if (slashIndex <= 0 || slashIndex >= storagePath.length - 1) {
+        throw new Error(`OSS objectId konnte nicht geparst werden: ${raw}`);
+    }
+    return {
+        bucketKey: storagePath.slice(0, slashIndex),
+        objectKey: storagePath.slice(slashIndex + 1)
+    };
+}
+
+function encodePathKeepSlashes(value) {
+    return String(value || '')
+        .split('/')
+        .map((part) => encodeURIComponent(part))
+        .join('/');
+}
+
+async function parseResponsePayload(response) {
+    const text = await response.text();
+    let data = null;
+    try {
+        data = text ? JSON.parse(text) : null;
+    } catch (err) {
+        data = null;
+    }
+    return { text, data };
+}
+
+async function fetchApsJson({ token, url, method = 'GET', headers = {}, body }) {
+    const response = await fetch(url, {
+        method,
+        headers: {
+            Authorization: `Bearer ${token}`,
+            ...headers
+        },
+        body
+    });
+
+    const payload = await parseResponsePayload(response);
+    if (!response.ok) {
+        const detail = payload.text || response.statusText;
+        throw new Error(`APS API Fehler (${response.status} ${response.statusText}) bei ${url}: ${detail}`);
+    }
+
+    return payload.data;
+}
+
+async function fetchItemMetadata({ token, projectId, itemId }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}`,
+        method: 'GET'
+    });
+}
+
+async function fetchVersionMetadata({ token, projectId, versionId }) {
+    if (!versionId) return null;
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}`,
+        method: 'GET'
+    });
+}
+
+async function fetchVersionDownloadFormats({ token, projectId, versionId }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}/downloadFormats`,
+        method: 'GET'
+    });
+}
+
+async function fetchItemParentFolder({ token, projectId, itemId }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/items/${encodeURIComponent(itemId)}/parent`,
+        method: 'GET'
+    });
+}
+
+async function createAccStorage({ token, projectId, folderId, fileName }) {
+    const payload = {
+        jsonapi: { version: '1.0' },
+        data: {
+            type: 'objects',
+            attributes: { name: fileName },
+            relationships: {
+                target: {
+                    data: {
+                        type: 'folders',
+                        id: folderId
+                    }
+                }
+            }
+        }
+    };
+
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/storage`,
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/vnd.api+json',
+            Accept: 'application/vnd.api+json'
+        },
+        body: JSON.stringify(payload)
+    });
+}
+
+async function getSignedS3Upload({ token, bucketKey, objectKey }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/oss/v2/buckets/${encodeURIComponent(bucketKey)}/objects/${encodePathKeepSlashes(objectKey)}/signeds3upload`,
+        method: 'GET'
+    });
+}
+
+async function uploadBufferToSignedUrl({ url, buffer }) {
+    const response = await fetch(url, {
+        method: 'PUT',
+        headers: {
+            'Content-Type': 'application/pdf'
+        },
+        body: buffer
+    });
+
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`S3-Upload fehlgeschlagen (${response.status} ${response.statusText}): ${text}`);
+    }
+}
+
+async function completeSignedS3Upload({ token, bucketKey, objectKey, uploadKey }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/oss/v2/buckets/${encodeURIComponent(bucketKey)}/objects/${encodePathKeepSlashes(objectKey)}/signeds3upload`,
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ uploadKey })
+    });
+}
+
+async function getSignedS3Download({ token, bucketKey, objectKey }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/oss/v2/buckets/${encodeURIComponent(bucketKey)}/objects/${encodePathKeepSlashes(objectKey)}/signeds3download`,
+        method: 'GET'
+    });
+}
+
+async function downloadBufferFromSignedUrl(url) {
+    const response = await fetch(url, { method: 'GET' });
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`PDF-Download fehlgeschlagen (${response.status} ${response.statusText}): ${text}`);
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    return Buffer.from(arrayBuffer);
+}
+
+async function requestVersionPdfDownload({ token, projectId, versionId }) {
+    const payload = {
+        jsonapi: { version: '1.0' },
+        data: {
+            type: 'downloads',
+            attributes: {
+                format: {
+                    fileType: 'pdf'
+                }
+            },
+            relationships: {
+                source: {
+                    data: {
+                        type: 'versions',
+                        id: versionId
+                    }
+                }
+            }
+        }
+    };
+
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/downloads`,
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/vnd.api+json',
+            Accept: 'application/vnd.api+json'
+        },
+        body: JSON.stringify(payload)
+    });
+}
+
+async function fetchDownloadJob({ token, projectId, jobId }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}`,
+        method: 'GET'
+    });
+}
+
+async function fetchDownloadResource({ token, projectId, downloadId }) {
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/downloads/${encodeURIComponent(downloadId)}`,
+        method: 'GET'
+    });
+}
+
+function hasPdfDownloadFormat(downloadFormatsData) {
+    const formats = downloadFormatsData
+        && downloadFormatsData.data
+        && downloadFormatsData.data.attributes
+        && Array.isArray(downloadFormatsData.data.attributes.formats)
+        ? downloadFormatsData.data.attributes.formats
+        : [];
+    return formats.some((entry) => String(entry && entry.fileType || '').trim().toLowerCase() === 'pdf');
+}
+
+function getStorageIdFromDownload(downloadData) {
+    const relationships = downloadData && downloadData.data && downloadData.data.relationships
+        ? downloadData.data.relationships
+        : {};
+    const storage = relationships && relationships.storage ? relationships.storage : {};
+    const storageData = storage && storage.data ? storage.data : {};
+    return storageData && storageData.id ? String(storageData.id) : '';
+}
+
+async function waitForDownloadStorage({ token, projectId, jobId, attempts = 20, delayMs = 1500 }) {
+    let lastStatus = 'queued';
+
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const jobData = await fetchDownloadJob({ token, projectId, jobId });
+        const status = String(
+            jobData
+            && jobData.data
+            && jobData.data.attributes
+            && jobData.data.attributes.status
+                ? jobData.data.attributes.status
+                : ''
+        ).trim().toLowerCase();
+        lastStatus = status || lastStatus;
+
+        if (status === 'failed' || status === 'error' || status === 'cancelled') {
+            throw new Error(`APS PDF-Konvertierung fehlgeschlagen. Job-Status: ${status}`);
+        }
+
+        if (status === 'complete' || status === 'completed' || status === 'success' || status === 'successful') {
+            const downloadData = await fetchDownloadResource({ token, projectId, downloadId: jobId });
+            const storageId = getStorageIdFromDownload(downloadData);
+            if (storageId) return storageId;
+        }
+
+        await sleep(delayMs);
+    }
+
+    throw new Error(`APS PDF-Konvertierung wurde nicht rechtzeitig fertig. Letzter Job-Status: ${lastStatus}`);
+}
+
+function getStorageIdFromVersion(versionData) {
+    const relationships = versionData && versionData.data && versionData.data.relationships
+        ? versionData.data.relationships
+        : {};
+    const storage = relationships && relationships.storage ? relationships.storage : {};
+    const storageData = storage && storage.data ? storage.data : {};
+    return storageData && storageData.id ? String(storageData.id) : '';
+}
+
+function isPdfVersion(versionData) {
+    const attrs = versionData && versionData.data && versionData.data.attributes
+        ? versionData.data.attributes
+        : {};
+    const fileType = String(attrs.fileType || '').trim().toLowerCase();
+    const mimeType = String(attrs.mimeType || '').trim().toLowerCase();
+    const name = String(attrs.displayName || attrs.name || '').trim().toLowerCase();
+    return fileType === 'pdf' || mimeType.includes('pdf') || name.endsWith('.pdf');
+}
+
+function resolveVersionExtension(versionData, itemData) {
+    const versionAttrs = versionData && versionData.data && versionData.data.attributes ? versionData.data.attributes : {};
+    const versionExtension = versionAttrs.extension || {};
+    if (versionExtension.type) {
+        return {
+            type: String(versionExtension.type),
+            version: String(versionExtension.version || '1.0')
+        };
+    }
+
+    const itemAttrs = itemData && itemData.data && itemData.data.attributes ? itemData.data.attributes : {};
+    const itemExtension = itemAttrs.extension || {};
+    const itemType = String(itemExtension.type || 'items:autodesk.core:File');
+    const versionType = itemType.startsWith('items:')
+        ? `versions:${itemType.slice('items:'.length)}`
+        : 'versions:autodesk.core:File';
+
+    return {
+        type: versionType,
+        version: String(itemExtension.version || '1.0')
+    };
+}
+
+function resolveVersionFileName(versionData, itemData, requestedFileName) {
+    const versionAttrs = versionData && versionData.data && versionData.data.attributes ? versionData.data.attributes : {};
+    const itemAttrs = itemData && itemData.data && itemData.data.attributes ? itemData.data.attributes : {};
+    const fallback = versionAttrs.name || versionAttrs.displayName || itemAttrs.displayName || itemAttrs.name || 'ELIN-Export.pdf';
+    return ensurePdfFileName(requestedFileName, fallback);
+}
+
+async function createNewItemVersion({ token, projectId, itemId, storageId, fileName, versionExtension }) {
+    const payload = {
+        jsonapi: { version: '1.0' },
+        data: {
+            type: 'versions',
+            attributes: {
+                name: fileName,
+                extension: {
+                    type: versionExtension.type,
+                    version: versionExtension.version
+                }
+            },
+            relationships: {
+                item: {
+                    data: {
+                        type: 'items',
+                        id: itemId
+                    }
+                },
+                storage: {
+                    data: {
+                        type: 'objects',
+                        id: storageId
+                    }
+                }
+            }
+        }
+    };
+
+    return fetchApsJson({
+        token,
+        url: `https://developer.api.autodesk.com/data/v1/projects/${encodeURIComponent(projectId)}/versions`,
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/vnd.api+json',
+            Accept: 'application/vnd.api+json'
+        },
+        body: JSON.stringify(payload)
+    });
 }
 
 function isLineageUrn(value) {
@@ -804,6 +1177,163 @@ app.use(createStorageRouter({
         }
     })
 }));
+app.get('/api/pdf/source', authRefreshMiddleware, async (req, res) => {
+    let stage = 'init';
+    try {
+        const token = req.internalOAuthToken && req.internalOAuthToken.access_token;
+        if (!token) throw new Error('Kein Benutzer-Token gefunden. Bitte neu einloggen.');
+
+        stage = 'validate-query';
+        const projectId = normalizeProjectIdWithPrefix(req.query.projectId);
+        const versionId = String(req.query.versionId || '').trim();
+        if (!projectId || !versionId) {
+            return res.status(400).json({
+                success: false,
+                message: 'projectId/versionId fehlen fuer den PDF-Quelldownload.'
+            });
+        }
+
+        stage = 'fetch-version';
+        const versionData = await fetchVersionMetadata({ token, projectId, versionId });
+        let storageId = getStorageIdFromVersion(versionData);
+
+        if (!isPdfVersion(versionData)) {
+            stage = 'fetch-download-formats';
+            const downloadFormats = await fetchVersionDownloadFormats({ token, projectId, versionId });
+            if (!hasPdfDownloadFormat(downloadFormats)) {
+                return res.status(409).json({
+                    success: false,
+                    message: 'Die aktuelle ACC-Datei bietet keine PDF-Download-Konvertierung an.'
+                });
+            }
+
+            stage = 'request-pdf-download';
+            const downloadJob = await requestVersionPdfDownload({ token, projectId, versionId });
+            const jobId = downloadJob && downloadJob.data && downloadJob.data.id ? String(downloadJob.data.id) : '';
+            if (!jobId) {
+                throw new Error('APS PDF-Download-Job konnte nicht gestartet werden.');
+            }
+
+            stage = 'wait-download-storage';
+            storageId = await waitForDownloadStorage({ token, projectId, jobId });
+        }
+
+        if (!storageId) {
+            throw new Error('Die PDF-Quelldatei konnte in ACC nicht aufgeloest werden.');
+        }
+
+        stage = 'signed-s3-download';
+        const { bucketKey, objectKey } = parseOssObjectId(storageId);
+        const signedDownload = await getSignedS3Download({ token, bucketKey, objectKey });
+        const downloadUrl = signedDownload && signedDownload.url ? String(signedDownload.url) : '';
+        if (!downloadUrl) {
+            throw new Error('Signed S3 Download konnte fuer die PDF-Quelle nicht erzeugt werden.');
+        }
+
+        if (String(req.query.proxy || '').trim() !== '1') {
+            res.setHeader('Cache-Control', 'no-store');
+            return res.redirect(302, downloadUrl);
+        }
+
+        stage = 'download-pdf-buffer';
+        const pdfBuffer = await downloadBufferFromSignedUrl(downloadUrl);
+        const attrs = versionData && versionData.data && versionData.data.attributes ? versionData.data.attributes : {};
+        const fileName = ensurePdfFileName(attrs.displayName || attrs.name || 'ACC-Source.pdf');
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="${fileName.replace(/"/g, '')}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(pdfBuffer);
+    } catch (err) {
+        console.error('Fehler beim Laden der PDF-Quelle aus ACC:', err.message, err && err.stack ? `\n${err.stack}` : '');
+        res.status(500).json({
+            success: false,
+            message: err.message,
+            stage: typeof stage === 'string' ? stage : 'unknown'
+        });
+    }
+});
+app.post('/api/pdf/upload-version', authRefreshMiddleware, async (req, res) => {
+    try {
+        const token = req.internalOAuthToken && req.internalOAuthToken.access_token;
+        if (!token) throw new Error('Kein Benutzer-Token gefunden. Bitte neu einloggen.');
+
+        const projectId = normalizeProjectIdWithPrefix(req.body.projectId);
+        const itemId = String(req.body.itemId || '').trim();
+        const versionId = String(req.body.versionId || '').trim();
+        if (!projectId || !itemId) {
+            return res.status(400).json({
+                success: false,
+                message: 'Strict Mode: projectId/itemId fehlen fuer den PDF-Upload.'
+            });
+        }
+
+        const pdfBuffer = decodePdfBase64(req.body.pdfBase64);
+        if (!pdfBuffer.length) {
+            throw new Error('Die generierte PDF-Datei ist leer.');
+        }
+
+        const [itemData, versionData, parentFolderData] = await Promise.all([
+            fetchItemMetadata({ token, projectId, itemId }),
+            fetchVersionMetadata({ token, projectId, versionId }).catch(() => null),
+            fetchItemParentFolder({ token, projectId, itemId })
+        ]);
+
+        const folderId = parentFolderData && parentFolderData.data && parentFolderData.data.id
+            ? String(parentFolderData.data.id)
+            : '';
+        if (!folderId) {
+            throw new Error('Der Zielordner der ACC-Datei konnte nicht bestimmt werden.');
+        }
+
+        const fileName = resolveVersionFileName(versionData, itemData, req.body.fileName);
+        const versionExtension = resolveVersionExtension(versionData, itemData);
+
+        const storageData = await createAccStorage({ token, projectId, folderId, fileName });
+        const storageId = storageData && storageData.data && storageData.data.id ? String(storageData.data.id) : '';
+        if (!storageId) {
+            throw new Error('ACC Storage konnte nicht angelegt werden.');
+        }
+
+        const { bucketKey, objectKey } = parseOssObjectId(storageId);
+        const signedUpload = await getSignedS3Upload({ token, bucketKey, objectKey });
+        const uploadUrl = Array.isArray(signedUpload && signedUpload.urls) ? String(signedUpload.urls[0] || '') : '';
+        const uploadKey = signedUpload && signedUpload.uploadKey ? String(signedUpload.uploadKey) : '';
+        if (!uploadUrl || !uploadKey) {
+            throw new Error('Signed S3 Upload konnte nicht initialisiert werden.');
+        }
+
+        await uploadBufferToSignedUrl({ url: uploadUrl, buffer: pdfBuffer });
+        await completeSignedS3Upload({ token, bucketKey, objectKey, uploadKey });
+
+        const createdVersion = await createNewItemVersion({
+            token,
+            projectId,
+            itemId,
+            storageId,
+            fileName,
+            versionExtension
+        });
+
+        const versionPayload = createdVersion && createdVersion.data ? createdVersion.data : {};
+        const included = Array.isArray(createdVersion && createdVersion.included) ? createdVersion.included : [];
+        const includedItem = included.find((entry) => entry && entry.type === 'items');
+        const webView = (versionPayload.links && versionPayload.links.webView && versionPayload.links.webView.href)
+            || (includedItem && includedItem.links && includedItem.links.webView && includedItem.links.webView.href)
+            || null;
+
+        res.json({
+            success: true,
+            fileName,
+            itemId,
+            versionId: versionPayload.id || null,
+            webView
+        });
+    } catch (err) {
+        console.error('Fehler beim PDF-Upload nach ACC:', err.message);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
 app.get('/api/debug/types', async (req, res) => {
     const token = req.session.internal_token;
     const projectId = normalizeProjectId(req.query.projectId);

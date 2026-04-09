@@ -1,5 +1,8 @@
-import { initViewer, loadModel } from './viewer.js';
-import { initTree } from './sidebar.js';
+﻿import { initViewer, loadModel } from './viewer.js?v=20260409j';
+import { initTree } from './sidebar.js?v=20260409j';
+import { initPdfExport } from './pdf-export.js?v=20260409j';
+
+console.log('[MAIN] Modul geladen v=20260409j. initPdfExport Type:', typeof initPdfExport);
 
 const login = document.getElementById('login');
 const sidebarToggle = document.getElementById('sidebar-toggle');
@@ -110,6 +113,20 @@ try {
             };
         }
         const viewer = await initViewer(preview);
+        console.log('[MAIN] initViewer fertig. viewer:', !!viewer);
+
+        console.log('[MAIN] Rufe initPdfExport auf ...');
+        if (typeof initPdfExport === 'function') {
+            try {
+                initPdfExport({ viewer });
+            } catch (pdfErr) {
+                console.error('[MAIN] initPdfExport Laufzeitfehler:', pdfErr);
+            }
+        } else {
+            console.error('[MAIN] initPdfExport ist kein Function! Typ:', typeof initPdfExport);
+        }
+
+        console.log('[MAIN] initTree wird registriert ...');
         attachViewerResizeHandling(viewer);
         initTree('#tree', (id) => {
             setHeaderToolsVisible(false);
@@ -138,3 +155,4 @@ try {
     alert('Could not initialize the application. See console for more details.');
     console.error(err);
 }
+

@@ -19,6 +19,19 @@ function createTreeNode(id, text, icon, children = false) {
     return { id, text, children, itree: { icon } };
 }
 
+function resolveNodeText(node) {
+    return node && typeof node.text === 'string' ? node.text : '';
+}
+
+function resolveParentNode(node) {
+    if (!node || typeof node.getParent !== 'function') return null;
+    try {
+        return node.getParent();
+    } catch (err) {
+        return null;
+    }
+}
+
 async function getHubs() {
     const hubs = await getJSON('/api/hubs');
     return hubs.map(hub => createTreeNode(`hub|${hub.id}`, hub.name, 'icon-hub', true));
@@ -83,6 +96,7 @@ export function initTree(selector, onSelectionChanged) {
             window.ELIN_TREE_CTX.hubId = tokens[1];
             window.ELIN_TREE_CTX.projectId = tokens[2];
             window.ELIN_TREE_CTX.itemId = tokens[3];
+            window.ELIN_TREE_CTX.documentName = resolveNodeText(node);
             console.log('TREE DEBUG item selected:', { hubId: tokens[1], projectId: tokens[2], itemId: tokens[3] });
             emitTreeContextChanged();
         }
@@ -93,6 +107,9 @@ export function initTree(selector, onSelectionChanged) {
             if (tokens[2]) window.ELIN_TREE_CTX.projectId = tokens[2];
             if (tokens[3]) window.ELIN_TREE_CTX.itemId = tokens[3];
             window.ELIN_TREE_CTX.versionId = tokens[4] || '';
+            const parentNode = resolveParentNode(node);
+            const parentText = resolveNodeText(parentNode);
+            if (parentText) window.ELIN_TREE_CTX.documentName = parentText;
             console.log('TREE DEBUG version selected:', { ...window.ELIN_TREE_CTX });
             emitTreeContextChanged();
             onSelectionChanged(tokens[4]);
