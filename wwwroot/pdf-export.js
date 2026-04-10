@@ -136,8 +136,11 @@ function parseSvgElements(svgString) {
                 // font-size is in local SVG coords, scale(0.01,-0.01) converts to model units
                 const tspans = el.querySelectorAll('tspan');
                 let textContent = '';
+                let tspanX = 0, tspanY = 0;
                 if (tspans.length) {
                     textContent = Array.from(tspans).map(t => t.textContent || '').join('\n');
+                    tspanX = parseFloat(tspans[0].getAttribute('x')) || 0;
+                    tspanY = parseFloat(tspans[0].getAttribute('y')) || 0;
                 } else {
                     textContent = el.textContent || '';
                 }
@@ -149,6 +152,7 @@ function parseSvgElements(svgString) {
                     fontFamily: el.getAttribute('font-family') || 'Arial',
                     fontWeight: el.getAttribute('font-weight') || 'normal',
                     fontStyle: el.getAttribute('font-style') || 'normal',
+                    tspanX, tspanY,
                     fill });
                 break;
             }
@@ -376,7 +380,7 @@ function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, c
     function mToLen(ml, axis) { return axis === 'x' ? (ml / modelW) * pgW : (ml / modelH) * pgH; }
 
     for (const el of svgData.elements) {
-        const sw = Math.max(1.0, mToLen(el.sw || 0.0001, 'x'));
+        const sw = Math.max(0.5, mToLen(el.sw || 0.0001, 'x'));
         const hasFill = el.fill && el.fill !== 'none';
         const elColor = color; // Prüfung-Farbe hat Vorrang
         // Prüfung-Farbe auf Fill anwenden (wie _applyStampStyle im Viewer)
@@ -406,6 +410,7 @@ function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, c
         } else if (el.type === 'text' && font) {
             // MarkupsCore text: transform="translate(tx,ty) rotate(r) scale(sx,sy)"
             // fontSize is in local SVG coords; scale(sx,sy) converts to model units
+            // tspan x,y are offsets in the local (pre-transform) coordinate space
             try {
                 const trMatch = (el.transform || '').match(
                     /translate\(\s*([\d.e+-]+)\s*,\s*([\d.e+-]+)\s*\)/i);
@@ -415,27 +420,30 @@ function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, c
                     /rotate\(\s*([\d.e+-]+)\s*\)/i);
                 const tx = trMatch ? parseFloat(trMatch[1]) : 0;
                 const ty = trMatch ? parseFloat(trMatch[2]) : 0;
-                const scX = scMatch ? Math.abs(parseFloat(scMatch[1])) : 1;
+                const scX = scMatch ? parseFloat(scMatch[1]) : 1;
+                const scY = scMatch ? parseFloat(scMatch[2]) : -1;
                 const rotDeg = rotMatch ? parseFloat(rotMatch[1]) : 0;
 
-                // Model font size = SVG fontSize * scale factor
-                const modelFontSize = el.fontSize * scX;
-                // PDF font size = model size → PDF points
-                const pdfFontSize = Math.max(4, mToLen(modelFontSize, 'x'));
+                // Apply tspan offset through the transform scale
+                // tspan x,y are in local text space → multiply by scale to get model offset
+                const modelX = tx + (el.tspanX || 0) * scX;
+                const modelY = ty + (el.tspanY || 0) * scY;
 
-                // Position: translate point in model coords → PDF coords
-                const pdfX = ((tx - bbox.min.x) / modelW) * pgW;
-                const pdfY = ((ty - bbox.min.y) / modelH) * pgH;
+                // Model font size = SVG fontSize × |scaleX|
+                const modelFontSize = el.fontSize * Math.abs(scX);
+                // PDF font size = model size → PDF points (no aggressive clamp)
+                const pdfFontSize = Math.max(0.5, mToLen(modelFontSize, 'x'));
 
-                // Text fill: use Prüfung color
-                const textColor = color;
+                // Position: model coords → PDF coords
+                const pdfX = ((modelX - bbox.min.x) / modelW) * pgW;
+                const pdfY = ((modelY - bbox.min.y) / modelH) * pgH;
 
                 page.drawText(el.text, {
                     x: pdfX,
                     y: pdfY,
                     size: pdfFontSize,
                     font,
-                    color: textColor,
+                    color: color,
                     rotate: rotDeg ? window.PDFLib.degrees(-rotDeg) : undefined
                 });
                 console.log('[PDF-V] Text:', el.text, '@ PDF', pdfX.toFixed(1), pdfY.toFixed(1),
