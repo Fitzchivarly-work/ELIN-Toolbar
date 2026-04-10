@@ -175,7 +175,8 @@ function drawStampOnPage(page, svgData, pdfX, pdfY, scaleFactor, rotDeg, colorHe
     for (const el of elements) {
         const thickness = Math.max(0.25, el.sw * scaleFactor);
         const hasFill = el.fill && el.fill !== 'none';
-        const fillColor = hasFill ? hexToRgb(el.fill) : undefined;
+        // Prüfung-Farbe auf Fill anwenden (wie _applyStampStyle im Viewer)
+        const fillColor = hasFill ? color : undefined;
 
         switch (el.type) {
             case 'line': {
@@ -355,8 +356,9 @@ function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, c
     for (const el of svgData.elements) {
         const sw = Math.max(1.0, mToLen(el.sw || 0.0001, 'x'));
         const hasFill = el.fill && el.fill !== 'none';
-        const elColor = el.stroke ? hexToRgb(el.stroke) : color;
-        const fillColor = hasFill ? (el.fill.startsWith('rgba') ? parseRgbaColor(el.fill) : hexToRgb(el.fill)) : undefined;
+        const elColor = color; // Prüfung-Farbe hat Vorrang
+        // Prüfung-Farbe auf Fill anwenden (wie _applyStampStyle im Viewer)
+        const fillColor = hasFill ? color : undefined;
 
         if (el.type === 'path') {
             // Parse transform="translate(tx,ty) rotate(deg)"
