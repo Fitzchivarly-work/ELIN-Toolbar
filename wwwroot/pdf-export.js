@@ -71,7 +71,7 @@ function parseSvgElements(svgString) {
     const root = doc.documentElement;
     const elements = [];
 
-    for (const el of root.querySelectorAll('line, polyline, polygon, rect, circle, ellipse, path')) {
+    for (const el of root.querySelectorAll('line, polyline, polygon, rect, circle, ellipse, path, text')) {
         const stroke = el.getAttribute('stroke') || null;
         const sw     = parseFloat(el.getAttribute('stroke-width')) || 2;
         const fill   = el.getAttribute('fill') || 'none';
@@ -130,6 +130,28 @@ function parseSvgElements(svgString) {
                     transform: el.getAttribute('transform') || '',
                     stroke, sw, fill });
                 break;
+
+            case 'text': {
+                // MarkupsCore text: transform="translate(tx,ty) rotate(r) scale(sx,sy)"
+                // font-size is in local SVG coords, scale(0.01,-0.01) converts to model units
+                const tspans = el.querySelectorAll('tspan');
+                let textContent = '';
+                if (tspans.length) {
+                    textContent = Array.from(tspans).map(t => t.textContent || '').join('\n');
+                } else {
+                    textContent = el.textContent || '';
+                }
+                if (!textContent.trim()) break;
+                elements.push({ type: 'text',
+                    text: textContent.trim(),
+                    transform,
+                    fontSize: parseFloat(el.getAttribute('font-size')) || 12,
+                    fontFamily: el.getAttribute('font-family') || 'Arial',
+                    fontWeight: el.getAttribute('font-weight') || 'normal',
+                    fontStyle: el.getAttribute('font-style') || 'normal',
+                    fill });
+                break;
+            }
         }
     }
 
@@ -349,7 +371,7 @@ function transformMarkupPathD(d, txM, tyM, rotDeg, bbox, modelW, modelH, pgW, pg
 }
 
 // ── drawing markups: Modell→PDF (wie Stamps, Koordinaten einzeln transformiert)
-function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, colorHex) {
+function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, colorHex, font) {
     const color = hexToRgb(colorHex || '#ff0000');
     function mToLen(ml, axis) { return axis === 'x' ? (ml / modelW) * pgW : (ml / modelH) * pgH; }
 
@@ -381,8 +403,47 @@ function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, c
             } catch (e) {
                 console.warn('[PDF-V] Markup path Fehler:', e.message);
             }
+        } else if (el.type === 'text' && font) {
+            // MarkupsCore text: transform="translate(tx,ty) rotate(r) scale(sx,sy)"
+            // fontSize is in local SVG coords; scale(sx,sy) converts to model units
+            try {
+                const trMatch = (el.transform || '').match(
+                    /translate\(\s*([\d.e+-]+)\s*,\s*([\d.e+-]+)\s*\)/i);
+                const scMatch = (el.transform || '').match(
+                    /scale\(\s*([\d.e+-]+)\s*[,\s]\s*([\d.e+-]+)\s*\)/i);
+                const rotMatch = (el.transform || '').match(
+                    /rotate\(\s*([\d.e+-]+)\s*\)/i);
+                const tx = trMatch ? parseFloat(trMatch[1]) : 0;
+                const ty = trMatch ? parseFloat(trMatch[2]) : 0;
+                const scX = scMatch ? Math.abs(parseFloat(scMatch[1])) : 1;
+                const rotDeg = rotMatch ? parseFloat(rotMatch[1]) : 0;
+
+                // Model font size = SVG fontSize * scale factor
+                const modelFontSize = el.fontSize * scX;
+                // PDF font size = model size → PDF points
+                const pdfFontSize = Math.max(4, mToLen(modelFontSize, 'x'));
+
+                // Position: translate point in model coords → PDF coords
+                const pdfX = ((tx - bbox.min.x) / modelW) * pgW;
+                const pdfY = ((ty - bbox.min.y) / modelH) * pgH;
+
+                // Text fill: use Prüfung color
+                const textColor = color;
+
+                page.drawText(el.text, {
+                    x: pdfX,
+                    y: pdfY,
+                    size: pdfFontSize,
+                    font,
+                    color: textColor,
+                    rotate: rotDeg ? window.PDFLib.degrees(-rotDeg) : undefined
+                });
+                console.log('[PDF-V] Text:', el.text, '@ PDF', pdfX.toFixed(1), pdfY.toFixed(1),
+                            '| fontSize:', pdfFontSize.toFixed(1), 'pt');
+            } catch (e) {
+                console.warn('[PDF-V] Text Fehler:', e.message);
+            }
         }
-        // (line/rect/circle/etc. not used by MarkupsCore – all tools emit <path>)
     }
 }
 
@@ -473,7 +534,7 @@ async function exportPdfBlob(viewer, fileName) {
             //
             // Modell→PDF: pdfX = ((modelX - bbox.min.x) / modelW) * pgW
             //             pdfY = ((modelY - bbox.min.y) / modelH) * pgH
-            drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, s.color);
+            drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, s.color, font);
             console.log('[PDF-V] Markup:', s.drawingToolId || s.id, '(direct model→PDF)');
         } else {
             // ── Library-Stamps ────────────────────────────────────────────────

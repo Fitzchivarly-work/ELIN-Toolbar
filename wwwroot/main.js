@@ -1,8 +1,8 @@
-﻿import { initViewer, loadModel } from './viewer.js?v=20260410b';
-import { initTree } from './sidebar.js?v=20260410b';
-import { initPdfExport } from './pdf-export.js?v=20260410b';
+﻿import { initViewer, loadModel } from './viewer.js?v=20260410c';
+import { initTree } from './sidebar.js?v=20260410c';
+import { initPdfExport } from './pdf-export.js?v=20260410c';
 
-console.log('[MAIN] Modul geladen v=20260410b. initPdfExport Type:', typeof initPdfExport);
+console.log('[MAIN] Modul geladen v=20260410c. initPdfExport Type:', typeof initPdfExport);
 
 const login = document.getElementById('login');
 const sidebarToggle = document.getElementById('sidebar-toggle');
