@@ -199,7 +199,9 @@ function drawStampOnPage(page, svgData, pdfX, pdfY, scaleFactor, rotDeg, colorHe
     }
 
     for (const el of elements) {
-        const thickness = Math.max(0.25, el.sw * scaleFactor);
+        // Thickness proportional to stamp's rendered PDF size (not just SVG units)
+        const stampPdfSize = scaleFactor * viewBox.w;
+        const thickness = Math.max(stampPdfSize * 0.03, 0.3);
         const hasFill = el.fill && el.fill !== 'none';
         // Prüfung-Farbe auf Fill anwenden (wie _applyStampStyle im Viewer)
         const fillColor = hasFill ? color : undefined;
@@ -380,7 +382,7 @@ function drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, c
     function mToLen(ml, axis) { return axis === 'x' ? (ml / modelW) * pgW : (ml / modelH) * pgH; }
 
     for (const el of svgData.elements) {
-        const sw = Math.max(0.5, mToLen(el.sw || 0.0001, 'x'));
+        const sw = Math.max(0.25, mToLen(el.sw || 0.0001, 'x'));
         const hasFill = el.fill && el.fill !== 'none';
         const elColor = color; // Prüfung-Farbe hat Vorrang
         // Prüfung-Farbe auf Fill anwenden (wie _applyStampStyle im Viewer)
@@ -532,16 +534,51 @@ async function exportPdfBlob(viewer, fileName) {
         const svgData = parseSvgElements(svgStr);
         if (!svgData.viewBox) { console.warn('[PDF-V] Kein viewBox:', s.stampKey || s.id); continue; }
 
-        if (s.sourceType === 'drawing') {
-            // ── Drawing-Markups ───────────────────────────────────────────────
-            // Die SVG-Elemente (path, line) nutzen Modell-Koordinaten direkt.
-            // Wir transformieren jedes Element direkt von Modell→PDF, OHNE
-            // intermediäre viewBox-Skalierung. Die SVG-Root-viewBox ist nur
-            // der sichtbare Ausschnitt bei Erstellung und viel größer als
-            // die eigentliche Zeichnung.
-            //
-            // Modell→PDF: pdfX = ((modelX - bbox.min.x) / modelW) * pgW
-            //             pdfY = ((modelY - bbox.min.y) / modelH) * pgH
+        if (s.sourceType === 'drawing' && s.drawingToolId === 'text') {
+            // ── Text-Markups ──────────────────────────────────────────────────
+            // Use worldPos (center of text box) + drawingViewBox for positioning.
+            // Text content comes from parsed SVG tspan elements.
+            const textEls = svgData.elements.filter(e => e.type === 'text');
+            const wp = s.worldPos;
+            if (textEls.length && wp) {
+                const textEl = textEls[0];
+                // drawingViewBox: "x y w h" in model units
+                const dvb = String(s.drawingViewBox || '').split(/\s+/).map(Number);
+                const dvbW = (dvb.length >= 4) ? dvb[2] : 0.01;
+                const dvbH = (dvb.length >= 4) ? dvb[3] : 0.003;
+
+                // Font size: proportional to text box height, min 6pt for print
+                const textBoxPdfH = (dvbH / modelH) * pgH;
+                const pdfFontSize = Math.max(6, textBoxPdfH * 0.7);
+
+                // Position: worldPos is CENTER of text box
+                const pdfCx = ((wp.x - bbox.min.x) / modelW) * pgW;
+                const pdfCy = ((wp.y - bbox.min.y) / modelH) * pgH;
+
+                // Left-align at text box left edge, vertically center baseline
+                const tw = font.widthOfTextAtSize(textEl.text, pdfFontSize);
+                const textBoxPdfW = (dvbW / modelW) * pgW;
+                const pdfX = pdfCx - textBoxPdfW / 2;
+                const pdfY = pdfCy - pdfFontSize * 0.35; // baseline below center
+
+                const textColor = hexToRgb(s.color);
+                try {
+                    page.drawText(textEl.text, {
+                        x: pdfX,
+                        y: pdfY,
+                        size: pdfFontSize,
+                        font,
+                        color: textColor
+                    });
+                    console.log('[PDF-V] TextMarkup:', textEl.text,
+                                '@ PDF', pdfX.toFixed(1), pdfY.toFixed(1),
+                                '| fontSize:', pdfFontSize.toFixed(1), 'pt');
+                } catch (e) {
+                    console.warn('[PDF-V] TextMarkup Fehler:', e.message);
+                }
+            }
+        } else if (s.sourceType === 'drawing') {
+            // ── Drawing-Markups (path-based: arrow, freehand, rect, cloud) ────
             drawMarkupDirectOnPage(page, svgData, bbox, modelW, modelH, pgW, pgH, s.color, font);
             console.log('[PDF-V] Markup:', s.drawingToolId || s.id, '(direct model→PDF)');
         } else {
