@@ -512,16 +512,25 @@ async function exportPdfBlob(viewer, fileName) {
     console.log('[PDF-V] PDF geladen:', (pdfBytes.byteLength / 1024).toFixed(0), 'KB');
 
     // 4. PDF laden
-    const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    let pdfDoc;
+    try {
+        pdfDoc = await PDFLib.PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    } catch (loadErr) {
+        console.error('[PDF-V] PDF load Fehler:', loadErr);
+        throw new Error('Original-PDF konnte nicht geladen werden: ' + loadErr.message);
+    }
     const page   = pdfDoc.getPages()[0];
     const pgW    = page.getWidth();
     const pgH    = page.getHeight();
     console.log('[PDF-V] Seite:', pgW.toFixed(1), 'x', pgH.toFixed(1), 'pt');
 
     const font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+    console.log('[PDF-V] Font eingebettet, starte Stamp-Rendering ...');
 
     // 5. Stamps zeichnen
-    for (const s of stamps) {
+    for (let si = 0; si < stamps.length; si++) {
+        const s = stamps[si];
+        try {
         let svgStr = null;
         if (s.sourceType === 'drawing') {
             svgStr = s.drawingSvg;
@@ -605,7 +614,11 @@ async function exportPdfBlob(viewer, fileName) {
             drawStampOnPage(page, svgData, pdfX, pdfY, scaleFactor, s.rotation, s.color);
             drawStampText(page, s.text, pdfX, pdfY, stampPdfW, scaleFactor, font);
         }
+        } catch (stampErr) {
+            console.error(`[PDF-V] Fehler bei Stamp ${si}/${stamps.length} (${s.stampKey || s.drawingToolId || s.id}):`, stampErr);
+        }
     }
+    console.log('[PDF-V] Alle Stamps gezeichnet.');
 
     // 6. Speichern
     const resultBytes = await pdfDoc.save();
@@ -691,11 +704,16 @@ export function initPdfExport({ viewer }) {
             setBusy(btn, true, 'PDF wird gespeichert …');
             saved = await saveLocally(blob, name);
 
-            setBusy(btn, true, 'ACC Upload läuft …');
-            const res = await uploadToAcc(ctx, name, blob);
             const act = saved === 'shared' ? 'geteilt' : 'gespeichert';
-            const msg = res.versionId ? `Neue ACC-Version: ${res.versionId}` : 'Neue ACC-Version erstellt.';
-            alert(`PDF lokal ${act} und nach ACC hochgeladen. ${msg}`);
+
+            // ACC Upload optional
+            const doUpload = confirm(`PDF lokal ${act}.\n\nAuch als neue Version nach ACC hochladen?`);
+            if (doUpload) {
+                setBusy(btn, true, 'ACC Upload läuft …');
+                const res = await uploadToAcc(ctx, name, blob);
+                const msg = res.versionId ? `Neue ACC-Version: ${res.versionId}` : 'Neue ACC-Version erstellt.';
+                alert(`PDF nach ACC hochgeladen. ${msg}`);
+            }
         } catch (err) {
             console.error('[PDF] Failed:', err);
             alert((err.message || 'PDF konnte nicht erstellt werden.')

@@ -1,6 +1,6 @@
 # ELIN Viewer Teststrategie
 
-Stand: 2026-04-01
+Stand: 2026-04-13
 Primaere Quelle: QA_Volltest_Checkliste.csv
 
 ## Ziel
@@ -86,11 +86,11 @@ Regel:
 ## Traceability zu Epics
 
 - Epic 1 (Viewer Core): T17, Teile von T13/T14
-- Epic 2 (Markup & Stamps): T01-T13, T18
+- Epic 2 (Markup & Stamps): T01-T13, T18, T27-T31
 - Epic 3 (Mobile/UX/Tablet): T02, T09, T10, T12 plus Header-/Sidebar-/Responsive-Regression
-- Epic 4 (Output & Distribution): nach Erweiterung um PDF/Upload/Versand um neue Testfaelle ergaenzen
+- Epic 4 (Output & Distribution): T21-T26 (PDF-Export, Upload)
 - Epic 5 (Versionierung): T14 als Ausgangspunkt, spaeter Versionsvergleich erweitern
-- Epic 6 (Issues): T15, T16, T17
+- Epic 6 (Issues): T15, T16, T17, T32-T35
 - Epic D (Offline Sync): neue Testfaelle zusaetzlich erforderlich (offline speichern, queue, reconnect)
 
 ## Testumgebung
@@ -156,13 +156,28 @@ Mindestinhalt pro Defect:
 
 ## Naechste Erweiterungen der Checkliste
 
-Die bestehende Datei ist eine starke Basis. Fuer kommende Epics bitte ergaenzen:
+Die bestehende Datei ist eine starke Basis. Fuer kommende und kuerzlich umgesetzte Features bitte ergaenzen:
 
-1. PDF-Qualitaet und PDF-Metadaten (Epic 4)
-2. ACC-Upload und E-Mail-Versand End-to-End (Epic 4)
-3. Versionierungsvergleich und Kontexttreue bei Blattwechsel (Epic 5)
-4. Offline-Queue, Reconnect-Sync, Konfliktaufloesung (Epic D)
-5. Tablet-spezifische Touch-Regressionen je Hauptworkflow (Epic 3)
+1. PDF-Export:
+   - T21: PDF-Erzeugung mit Bibliotheks-Stempeln (Einzelseite) -> lokal pruefen
+   - T22: PDF-Erzeugung mit Zeichen-Stempeln -> SVG-Elemente korrekt im PDF
+   - T23: PDF-Erzeugung mit Text-Labels -> Position, Skalierung, Farbe
+   - T24: PDF-Strichstaerke und Pruefungs-Farbe -> konsistent mit Viewer
+   - T25: PDF-Upload als neue ACC-Version -> Version in ACC sichtbar
+   - T26: PDF-Source-Abruf fuer Nicht-PDF-Quellen -> APS-Konvertierung
+2. Zeichenwerkzeug:
+   - T27: Zeichnen mit Pfeil, Freihand, Rechteck, Wolke -> Panel oeffnen, zeichnen
+   - T28: Text-Werkzeug im Zeichen-Panel -> Text platzieren und editieren
+   - T29: Panel schliessen -> Zeichnungen als Stempel konvertiert
+   - T30: Konvertierte Zeichnungen nach Reload -> Persistenz pruefen
+   - T31: Konvertierte Zeichnungen im PDF -> korrekt exportiert
+3. ACC-Issue Integration:
+   - T32: Issue-Erstellung 2D mit Pushpin -> linkedDocuments korrekt
+   - T33: Issue-Erstellung 3D mit Pushpin -> Welt-Koordinaten korrekt
+   - T34: Soft-Success bei Markup-Einschraenkung -> Warnung statt Fehler
+   - T35: Subtype-Validierung -> nur aktive Subtypes waehlbar
+4. Versionierungsvergleich und Kontexttreue bei Blattwechsel (Epic 5)
+5. Offline-Queue, Reconnect-Sync, Konfliktaufloesung (Epic D)
 6. Header-Aktionsgruppe, Sidebar-Collapse und Panel-Grenzen als eigene Regression-Suite
 
 ## Referenz

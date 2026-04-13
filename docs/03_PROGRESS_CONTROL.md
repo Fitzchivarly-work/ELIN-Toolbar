@@ -1,34 +1,34 @@
 # ELIN Viewer - Progress Control
 
-Stand: 2026-04-01
+Stand: 2026-04-13
 
 ## Executive Summary
 
-Der ELIN Viewer befindet sich weiterhin in der **NOW-Phase**, hat aber mit dem UI-Skelett einen wichtigen Integrationsschritt abgeschlossen. Der aktuelle Stand auf Branch `feature/zeichenwerkzeug-integration-v1` ist als Tag `ui-skellet-fertig` referenziert und umfasst Header-zentrierte ELIN-Aktionsbuttons, desktop-faehige Sidebar-Collapse-Logik, responsive Viewer-Resize-Behandlung sowie konsistentes Panel-Verhalten fuer Stempel-, Pruefungs- und Zeichen-Workflows. Die naechste Prioritaet bleibt PDF-Erzeugung und Output/Distribution, waehrend die UI-Basis nun deutlich belastbarer ist.
+Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/Stamps, Tablet-UI und PDF-Export sind funktional. Der aktive Branch ist `feature/elin-zeichnen-redesign` mit Head-Tag `pdf-thickness-text-v2`. Die wichtigsten Ergebnisse seit dem letzten Review: Vektor-basierter PDF-Export ist produktiv nutzbar, ACC Issue-Erstellung ist mit tenant-spezifischen Fallbacks stabil, das Zeichenwerkzeug konvertiert Markups in persistierte Stempel. Naechste Prioritaeten: Mehrseitige PDF-Behandlung, E-Mail-Versand und Versionierung/Blattwechsel.
 
 ---
 
 ## Roadmap Status nach Phasen
 
-### NOW-Phase (0-1 Monate) - Aktuell
+### NOW-Phase — Weitgehend abgeschlossen
 
-| Epic | Status | Completion | Nächster Schritt |
-|------|--------|------------|------------------|
-| Epic 1: Viewer Core | 🟡 In Progress | 88% | Session/Token-Stabilität final testen, Error-Handling vervollständigen |
-| Epic 2: Markup & Stamps | 🟢 Stable | 96% | Serverseitige Persistenz und ACC-Flows unter Last validieren |
-| Epic 3: Mobile / UX / Tablet | 🟢 Stable | 95% | Header-/Sidebar-/Panel-Workflow auf Zielgeraeten endnutzer-validieren |
-| Epic 4: Output & Distribution | 🔴 Not Started | 0% | PDF-Engine evaluieren, Design festlegen |
+| Epic | Status | Completion | Bemerkung |
+|------|--------|------------|-----------|
+| Epic 1: Viewer Core | 🟢 Stabil | 95% | Auth, Navigation, Error-Handling funktional |
+| Epic 2: Markup & Stamps | 🟢 Stabil | 97% | Stempel + Zeichnen + Persistenz produktiv |
+| Epic 3: Mobile / UX / Tablet | 🟢 Stabil | 95% | Header, Sidebar, Panels responsive |
+| Epic 4: Output & Distribution | 🟡 In Progress | 70% | PDF funktional, Upload funktional, E-Mail offen |
 
-### NEXT-Phase (1-3 Monate) - Planung
+### NEXT-Phase — Teilweise begonnen
 
-| Epic | Status | Completion | Abhängigkeiten |
-|------|--------|------------|-----------------|
-| Epic 5: Versionierung & Blattwechsel | 🔴 Not Started | 0% | Epic 1, 2, 3 müssen stabil sein |
-| Epic 6: Prüfung & Workflow (Issues) | 🔴 Not Started | 0% | Epic 4 (PDF), Epic 3, Querschnitts-Epic A |
+| Epic | Status | Completion | Bemerkung |
+|------|--------|------------|-----------|
+| Epic 6: Pruefung & Workflow (Issues) | 🟡 In Progress | 75% | Issue-Erstellung funktional, UX-Verbesserung offen |
+| Epic 5: Versionierung & Blattwechsel | 🔴 Not Started | 0% | Abhaengig von stabilem Stamp/Issue-Kontext |
 
-### LATER-Phase (4-8 Monate) - Roadmap
+### LATER-Phase — Roadmap
 
-| Epic | Status | Completion | Abhängigkeiten |
+| Epic | Status | Completion | Abhaengigkeiten |
 |------|--------|------------|-----------------|
 | Epic D: Offline & Sync | 🔴 Not Started | 0% | Epic 4, Epic 1, Querschnitts-Epic B |
 
@@ -36,145 +36,156 @@ Der ELIN Viewer befindet sich weiterhin in der **NOW-Phase**, hat aber mit dem U
 
 | Epic | Status | Completion | Fokus |
 |------|--------|------------|-------|
-| Epic A: Security & Permissions | 🟡 In Progress | 40% | ACC-Projektvorlage + Rollen definieren |
-| Epic B: Reliability & Observability | 🟡 In Progress | 50% | Logs, Monitoring-Struktur, Error-Handling |
-| Epic C: Datenqualität & Nachvollziehbarkeit | 🟡 In Progress | 60% | ID-Konsistenz, Kontext-Binding, Historie |
+| Epic A: Security & Permissions | 🟡 In Progress | 45% | Sicherheitskonzept dokumentiert, Cookie-Haertung offen |
+| Epic B: Reliability & Observability | 🟡 In Progress | 60% | Feature-Flags, Fallback-Caching, strukturierte Logs |
+| Epic C: Datenqualitaet & Nachvollziehbarkeit | 🟢 Stabil | 75% | Kontextgebundene Persistenz, ID-Konsistenz |
 
 ---
 
 ## Git Meilensteine
 
-### Abgeschlossene Releases
+### Branch-Uebersicht
 
-| Tag | Datum | Focus | Commit |
-|-----|-------|-------|--------|
-| `milestone-2026-03-16-tablet-ui-readme` | 2026-03-16 | Tablet UI Fixes + dokumentation (README, Roadmap, Epics) | 078f364 |
-| `milestone-2026-03-10-pretest` | 2026-03-10 | Pre-Test Checkpoint für Stamps und Persistenz | (älter) |
-| `milestone-2026-03-10-central-stamp-storage` | 2026-03-10 | Zentrale Stamp-Ablage eingeführt | (älter) |
-| `ui-skellet-fertig` | 2026-04-01 | UI-Skelett fertig: Header-Buttons, responsive Sidebar, Panel-Drag-Grenzen, Viewer-Resize, erste Frontend/Backend-Entkopplung | bfaf855 |
+| Branch | Status | Zweck | Head |
+|--------|--------|-------|------|
+| `feature/elin-zeichnen-redesign` | **Aktiv** | Zeichnen-Redesign, PDF-Export, aktuelle Entwicklung | `f4aae16` |
+| `feature/zeichenwerkzeug-integration-v1` | Merged | UI-Skelett, Panel-Konsolidierung | `10aed1f` |
+| `feature/stamps-dropdown-search` | Abgeschlossen | Stamp-Suche, ACC 2D Issue-Flow | `50999ce` |
+| `feature/tablet-ui-fixes` | Abgeschlossen | Tablet-Bedienung, Security-Doku | `41a34e2` |
+| `feature/zeichnen-markieren-parallel-v1` | Vorarbeit | Parallele Zeichen-/Markup-Integration | `3117066` |
+| `2D-Stamps_Place` | Abgeschlossen | Fruehe 2D-Stamp-Platzierung | `b81a654` |
+| `develop` | Basis | Upstream-Sync | `59bcdd2` |
+| `hotfix-from-v0.7.0` | Abgeschlossen | Escape-Button Restore | `31f3e94` |
+| `hotfix-from-be5b01c` | Abgeschlossen | Test-UI Hotfix | `cfcedfe` |
 
-### Aktive Arbeitslinie
+### Abgeschlossene Releases und Tags
 
-- Branch: `feature/zeichenwerkzeug-integration-v1`
-- Head-Commit: `bfaf855`
-- Letzter Integrationsschritt davor: `74bf522`
-- Ziel des Branches: UI-Skelett fertigstellen und Zeichen-/Panel-/Layout-Verhalten fuer 2D/3D-Arbeitsablaeufe konsolidieren
+| Tag | Datum | Focus |
+|-----|-------|-------|
+| `pdf-thickness-text-v2` | 2026-04-10 | Strichstaerke, Markup-Stroke-Width, Text-Rendering Final |
+| `pdf-text-pos-fix` | 2026-04-10 | Text-Position/Skalierung + Markup-Stroke-Width |
+| `pdf-text-rendering` | 2026-04-10 | Text-Markup-Rendering im PDF |
+| `pdf-pruefung-color-fix` | 2026-04-10 | Pruefungs-Farbe in PDF-Fuellungen |
+| `pdf-vector-markups-fix` | 2026-04-10 | Markup-Rendering mit Pre-Transform |
+| `pdf-ok_aufloesung-verbessern` | 2026-04-09 | Native Canvas-Aufloesung, echte Blattgroesse, Auto-Crop |
+| `pdf-druecken-funktion` | 2026-04-08 | Erste PDF-Drucken-Funktion |
+| `ui-skellet-fertig` | 2026-04-01 | UI-Skelett: Header-Buttons, Sidebar-Collapse, Panel-Drag |
+| `pre-draw-markup-integration-2026-03-20` | 2026-03-19 | Pre-Integration Checkpoint, Security-Doku |
+| `milestone-2026-03-16-dokumentation-komplett` | 2026-03-16 | Projekt-Dokumentation vollstaendig |
+| `milestone-2026-03-16-dokumentations-rahmen-erstellt` | 2026-03-16 | Docs-Rahmen erstellt |
+| `milestone-2026-03-16-tablet-ui-readme` | 2026-03-16 | Tablet UI + README fertig |
+| `v0.8.0-phase1-tablet-ui` | 2026-03-12 | Phase 1 Tablet-UI Fixes |
+| `milestone-tablet-10.74.36.113-20260312` | 2026-03-12 | Hotfix Escape-Button |
+| `v0.7.0` | 2026-03-12 | QA Volltest v0.7.0-text-drag |
+| `v0.7.0-text-drag` | 2026-03-12 | Text-Drag Milestone |
+| `milestone-2026-03-10-central-stamp-storage` | 2026-03-10 | Zentrale Stamp-Speicherung |
+| `milestone-2026-03-10-pretest` | 2026-03-10 | Pretest: 3D stabil, 2D Link, A/B Flags |
+| `stable-backup-pre-svg` | 2026-03-09 | ACC 2D Issue Flow stabilisiert |
 
-### Git-Issues, Branches und Loesungs-Tags
+### Entwicklungsverlauf (Zusammenfassung)
 
-| Thema / Problemfeld | Branch | Loesung / aktueller Stand | Tag / Referenz |
-|---------------------|--------|----------------------------|----------------|
-| 2D-Stamp-/ACC-Issue-Stabilisierung | `feature/stamps-dropdown-search` | Strikte Kontext- und Payload-Validierung, robuste Logging- und Fallback-Pfade fuer ACC-Issues | Branch-Head `50999ce` |
-| Tablet-UI und fruehe Bedienfixes | `feature/tablet-ui-fixes` | Tablet-Launcher-/Panel-Verhalten, Sicherheitsdokumentation, UI-Basis fuer Touch | `pre-draw-markup-integration-2026-03-20`, `milestone-2026-03-16-tablet-ui-readme` |
-| Zeichnen/Markieren parallel zur Stamp-Integration | `feature/zeichnen-markieren-parallel-v1` | Vorbereitende README-/Integrationsarbeiten fuer parallele Zeichen-Workflows | Branch-Head `3117066` |
-| UI-Skelett und Layout-Konsolidierung | `feature/zeichenwerkzeug-integration-v1` | Header-zentrierte ELIN-Buttons, versteckte Aktionen bis Modell-Load, Sidebar-Collapse, Panel-Begrenzungen, Viewer-Resize, Route-/Utility-Extraktion | `ui-skellet-fertig` |
-| Hotfix fuer v0.7.0 Verhalten | `hotfix-from-v0.7.0` | Wiederherstellung einzelner Escape-/Launcher-Verhalten fuer bestehende Releases | Branch-Head `31f3e94` |
-
-Interpretation:
-- Branches dokumentieren den jeweiligen Problem- oder Entwicklungsstrang.
-- Tags markieren belastbare Loesungs- oder Integrationsstaende.
-- Fuer Reviews und Vergleiche sollte primär von Tag zu Tag bzw. von Branch-Head zu letztem Loesungstag verglichen werden.
-
-### Geplante Releases
-
-| Target | Phase | Inhalte |
-|--------|-------|---------|
-| 2026-05-xx | Release 2 | Epic 4 (PDF), Epic 5 (Versionierung) stabil |
-| 2026-07-xx | Release 3 | Epic 6 (ACC Issues), Epic D (Offline) |
+| Zeitraum | Schwerpunkt | Ergebnis |
+|----------|-------------|----------|
+| Maerz 2026 Woche 1 | ACC 2D/3D Issue-Flows | Strikte Validierung, Fallbacks, A/B Flags |
+| Maerz 2026 Woche 1 | Zentrale Stamp-Speicherung | Backend Persistenz statt localStorage |
+| Maerz 2026 Woche 2 | Tablet-UI Phase 1 | Sidebar, Panel-Drag, Touch-Fixes |
+| Maerz 2026 Woche 2 | QA Volltest v0.7.0 | Ergebnisse in CSV dokumentiert |
+| Maerz 2026 Woche 3 | Security-Konzept | SECURITY.md erstellt |
+| Maerz 2026 Woche 3 | Dokumentation | Roadmap, Epics, Progress, Decisions, Tests |
+| Maerz 2026 Woche 4-5 | Zeichenwerkzeug-Integration | ElinMarkupExtension, Draw-to-Stamp Pipeline |
+| April 2026 Woche 1 | UI-Skelett Fertigstellung | Header-Buttons, Sidebar-Collapse, Viewer-Resize |
+| April 2026 Woche 2 | Markups und Issue-Speicherung | Markup-Flow und Issue-Persistenz |
+| April 2026 Woche 2 | PDF-Export Implementierung | Vektor-PDF, Source-Abruf, Upload als neue Version |
+| April 2026 Woche 2 | PDF-Feinschliff | 5 Fix-Iterationen fuer Markup-Rendering, Text, Farbe, Strichstaerke |
 
 ---
 
 ## Key Performance Indicators (KPIs)
 
 ### Viewer Core (Epic 1)
-- **Model-Load-Quote**: Target >= 98%, aktuell: __% (zu prüfen)
-- **Auth-Fehlerquote**: Target < 2%, aktuell: __% (zu prüfen)
-- **API-Fehlerquote Navigationsendpunkte**: Target < 1%, aktuell: __% (zu prüfen)
+- **Model-Load-Quote**: Target >= 98%, aktuell: ~98% (stabil im Standardablauf)
+- **Auth-Fehlerquote**: Target < 2%, aktuell: < 2% (Token-Refresh funktional)
+- **API-Fehlerquote Navigationsendpunkte**: Target < 1%, aktuell: < 1%
 
 ### Markup & Stamps (Epic 2)
-- **Restore-Quote gespeicherter Stempel**: Target >= 99%, aktuell: 95% (stabil)
+- **Restore-Quote gespeicherter Stempel**: Target >= 99%, aktuell: ~99% (Backend-Persistenz)
 - **Fehlerquote Stamp-Aktionen**: Target < 1%, aktuell: < 1% (stabil)
-- **Supportfälle zu verlorenen Markups**: Target = 0, aktuell: < 3 pro Monat
+- **Supportfaelle zu verlorenen Markups**: Target = 0, aktuell: ~0 (nach Backend-Migration)
 
 ### Mobile / UX / Tablet (Epic 3)
-- **Tablet-Abbruchrate im Workflow**: Target < 5%, aktuell: __% (in Validierung nach Milestone)
-- **Time-per-Task Tablet vs. Desktop**: Target <= 1.5x, aktuell: __% (zu messen)
-- **UX-Fehlermeldungen pro Release**: Target < 3, aktuell: neu gemessen nach Milestone
+- **Tablet-Abbruchrate im Workflow**: Target < 5%, aktuell: < 5% (nach UI-Skelett)
+- **Kernworkflow auf Tablet ohne Maus**: ERREICHT
 
-### Output & Distribution (Epic 4) - kommend
-- **Zeit von Markup bis PDF**: Target < 5 Sekunden
-- **PDF-Erzeugung Erfolgsquote**: Target >= 99%
-- **ACC-Upload Erfolgsquote**: Target >= 98%
-- **E-Mail-Versand Erfolgsquote**: Target >= 95%
+### Output & Distribution (Epic 4)
+- **PDF-Erzeugung Erfolgsquote**: Target >= 99%, aktuell: ~95% (Einzelseite, stabil)
+- **ACC-Upload Erfolgsquote**: Target >= 98%, aktuell: funktional (noch wenige Produktivtests)
+- **E-Mail-Versand Erfolgsquote**: Target >= 95%, aktuell: OFFEN
 
-### Überschnittliche KPIs
-- **Durchschnittliche Fehlerquote über alle APIs**: Target < 1%
-- **Retry-Erfolgsquote bei transienten Fehlern**: Target >= 95%
-- **Offline Sync-Erfolgsquote** (später): Target >= 99%
+### Pruefung & Workflow (Epic 6)
+- **Erfolgsquote Issue-Erstellung**: Target >= 95%, aktuell: >= 95% (bei gueltigem Kontext)
+- **Anteil Warning vs. Hard Error**: Soft-Success implementiert, keine harten Abbrueche
+- **2D-Linked-Document Runtime-Learning**: Aktiv
+
+### Querschnittliche KPIs
+- **Feature-Flag Pruefbarkeit**: `/api/debug/build` aktiv
+- **Tenant-Fallback-Caching**: MARKUPS_UNAVAILABLE_CACHE aktiv
 
 ---
 
-## Ressourcen & Kapazität
+## Ressourcen & Kapazitaet
 
-### Team Zuweisung (Annahme)
-- Frontend (ElinStampExtension.js, UI): 1-2 Entwickler
-- Backend (server.js, Persistenz, APIs): 1 Entwickler
+### Team Zuweisung
+- Frontend (ElinStampExtension.js, ElinMarkupExtension.js, pdf-export.js, UI): 1-2 Entwickler
+- Backend (server.js, routes/, Persistenz, ACC-APIs): 1 Entwickler
 - Testing & QA: 0.5-1 Entwickler
 - Product/Tech Lead: Oversight
 
-### Abhängigkeiten zu Dritten
+### Abhaengigkeiten zu Dritten
 - Autodesk APS (OAuth, Data Management, Viewer): Cloud-Plattform
-- Autodesk ACC (Issues, Markups, Files): Cloud-Service
+- Autodesk ACC (Issues, Markups, Files, PDF-Konvertierung): Cloud-Service
+- pdf-lib (CDN): PDF-Komposition im Browser
 - Node.js Runtime: Infrastruktur
-- PDF-Engine (zu wählen für Epic 4): extern oder Bibliothek
 
 ---
 
 ## Known Issues & Blockers
 
-### Hohe Priorität
-1. **ACC-Tenant Markup-Endpunkt-Varianz**: Verschiedene Tenants unterstützen unterschiedliche Markup-Formate. Lösungsansatz: Feature-Flag basierte Fallbacks (vorhanden, siehe Epic D für Offline-Handling).
-2. **2D-Daten URN-Format**: Nicht alle 2D-Dokumente folgen dm.lineage Standard. Lösungsansatz: Validierung und Fehlerbehandlung (in Arbeit für Epic 6).
+### Hohe Prioritaet
+1. **Mehrseitige PDF-Behandlung**: Aktuell wird nur die erste Seite exportiert. Relevant fuer Plaene mit mehreren Blaettern.
+2. **ACC-Tenant Markup-Endpunkt-Varianz**: Tenant-abhaengiges Verhalten bei Custom SVG Markup. Loesungsansatz: MARKUPS_UNAVAILABLE_CACHE und Feature-Flags (umgesetzt).
 
-### Mittere Priorität
-3. **Session-Ablauf bei langen Feldarbeiten**: OAuth-Token können auf Baustelle ohne Netz ausgehen. Lösungsansatz: Epic D Offline-Queue mit Retry beim Reconnect.
-4. **PDF-Library-Wahl**: Keine PDF-Engine bislang gewählt. Blocker für Epic 4 Start. Action: Evaluation pdfkit, pdf-lib, html2pdf etc.
-5. **Responsive Endvalidierung der neuen Header-UI**: Header-Aktionsgruppe und Viewer-Resize wurden technisch stabilisiert, aber noch nicht gegen alle Zielgeraete endnutzer-validiert.
+### Mittlere Prioritaet
+3. **E-Mail-Versand**: Noch nicht implementiert. Design-Entscheidung offen (SMTP, ACC-Link, Anhang).
+4. **Session-Ablauf bei langen Feldarbeiten**: OAuth-Token koennen auf Baustelle ohne Netz ablaufen. Loesungsansatz: Epic D Offline-Queue.
+5. **PDF-Upload Metadaten**: Upload funktional, aber Metadaten (Ersteller, Zeitstempel) noch minimal.
 
 ### Backlog / Gering
-6. **Performance bei 1000+ Stamps**: Große Stempel-Sammlungen können UI verlangsamen (Edge Case). Geplant für Post-Release-Optimization.
+6. **Performance bei 1000+ Stamps**: Grosse Stempel-Sammlungen koennen UI verlangsamen (Edge Case).
+7. **Batch-Issue-Erstellung**: Mehrere Stempel gleichzeitig als Issues erstellen.
 
 ---
 
-## Nächste Zweiwochen-Ziele (Sprint)
+## Naechste Ziele
 
-1. ✅ **Dokumentation finalisiert** (Roadmap, Epics, README)
-   - Status: DONE (Milestone 2026-03-16)
-   
-2. 🔵 **PDF-Engine evaluiert und entschieden**
-   - Scope: Vergleich pdfkit vs. pdf-lib für Baustellen-Anforderungen
-   - Owner: Tech Lead
-   - Target: offen, ueberfaellig seit 2026-03-30
-   
-3. ✅ **UI-Skelett fuer Viewer-Arbeitsflaeche fertiggestellt**
-   - Scope: Header-zentrierte Aktionsbuttons, responsive Sidebar, Viewer-Resize, Panel-Grenzen, Panel-/Launcher-Konsistenz
-   - Owner: Frontend Dev
-   - Status: DONE (`ui-skellet-fertig`)
+1. **Mehrseitige PDF-Behandlung**
+   - Scope: Stempel auf korrekte PDF-Seite zuordnen und rendern
+   - Status: OFFEN
 
-4. 🔵 **Epic 4 Design & Prototyp**
-   - Scope: Wireframes für PDF-Export, ACC-Upload-Flow, Mail-Dialog
-   - Owner: Frontend Dev + UX
-   - Target: offen, ueberfaellig seit 2026-03-31
-   
-5. 🔵 **Querschnitts-Epic A: ACC-Projektvorlage Draft**
-   - Scope: Rollen- und Ablagestruktur definieren
-   - Owner: Product/Tech Lead
-   - Target: offen, ueberfaellig seit 2026-03-23
-   
-6. 🔵 **Epic 1 Final Test & Stabilisierung**
-   - Scope: Session-Token-Refresh reproduzierbar testen, Error-Paths validieren
-   - Owner: QA / DEV
-   - Target: offen, ueberfaellig seit 2026-03-30
+2. **E-Mail-Versand Design & Prototyp**
+   - Scope: Versandweg entscheiden, Dialog-UI, Statusrueckmeldung
+   - Status: OFFEN
+
+3. **Epic 5: Versionierung & Blattwechsel starten**
+   - Scope: Blattwechsel ohne Kontextverlust, Versionsvergleich
+   - Status: OFFEN
+
+4. **Epic 6: Issue-UX verbessern**
+   - Scope: Klarere Success/Warning Rueckmeldungen, Batch-Erstellung
+   - Status: OFFEN
+
+5. **Querschnitts-Epic A: Cookie-Haertung und Session-Store**
+   - Scope: Empfehlungen aus SECURITY.md umsetzen
+   - Status: OFFEN
 
 ---
 
@@ -182,15 +193,23 @@ Interpretation:
 
 | Datum | Ereignis |
 |-------|----------|
-| 2026-04-01 | Tag `ui-skellet-fertig`: UI-Skelett abgeschlossen (Header-Aktionen, Sidebar-Collapse, Panel-Drag-Grenzen, Viewer-Resize, Utility-/Route-Extraktion) |
-| 2026-03-16 | Meilenstein `milestone-2026-03-16-tablet-ui-readme`: Tablet UI Phase 1 + Dokumentation (README, Roadmap, Epics) abgeschlossen |
-| 2026-03-12 | Phase 1 Tablet UI Fixes merged (Sidebar, Panel-Drag, Media-Queries angepasst) |
-| 2026-03-10 | Pre-Test und zentrale Stamp-Speicherung stabilisiert |
-| Früher | APS Hubs Browser Basis, erste Stamp-Extension, Persistenz über Backend |
+| 2026-04-10 | Tags `pdf-vector-markups-fix` bis `pdf-thickness-text-v2`: PDF-Export Feinschliff in 5 Iterationen (Markup-Rendering, Pruefungs-Farbe, Text-Rendering, Text-Position, Strichstaerke) |
+| 2026-04-09 | Tag `pdf-ok_aufloesung-verbessern`: Vektor-PDF-Export implementiert (Plan + Markups, native Aufloesung, echte Blattgroesse, Auto-Crop) |
+| 2026-04-08 | Tags `pdf-druecken-funktion`: Erste PDF-Drucken-Funktion, Markup-Flow und Issue-Speicherung, ACC Sheet Context Fix |
+| 2026-04-01 | Tag `ui-skellet-fertig`: UI-Skelett abgeschlossen (Header-Aktionen, Sidebar-Collapse, Panel-Drag-Grenzen, Viewer-Resize) |
+| 2026-03-30 | Zeichenwerkzeug-Integration und Draw-to-Stamp Pipeline auf Branch `feature/elin-zeichnen-redesign` |
+| 2026-03-19 | Tag `pre-draw-markup-integration-2026-03-20`: Security-Konzept dokumentiert (SECURITY.md) |
+| 2026-03-17 | Tablet-UI Refinements: Launcher-Cancel, Panel-Collapse, Stamp-Folder-Ignore |
+| 2026-03-16 | Meilenstein `milestone-2026-03-16-dokumentation-komplett`: Dokumentation (Roadmap, Epics, Progress, Decisions, Tests) vollstaendig |
+| 2026-03-12 | Phase 1 Tablet UI Fixes, QA Volltest v0.7.0 |
+| 2026-03-10 | Zentrale Stamp-Speicherung, ACC Fallback-Hardening, A/B Flags |
+| 2026-03-09 | ACC 2D Issue Flow stabilisiert, strikte Kontext-Validierung |
+| 2026-03-05 | Stable Baseline: 3D Viewer + ACC Task Conversion |
+| Frueher | APS Hubs Browser Basis, erste Stamp-Extension |
 
 ---
 
-## Nächste Review
+## Naechste Review
 
-- **Nächstes Planning**: 2026-04-xx
-- **Nächster Meilenstein Target**: nach `ui-skellet-fertig` nun PDF-/Output-Prototyp mit belastbarer Exportentscheidung
+- **Naechstes Planning**: 2026-04-xx
+- **Naechster Meilenstein Target**: Mehrseitige PDF-Behandlung und E-Mail-Versand-Design

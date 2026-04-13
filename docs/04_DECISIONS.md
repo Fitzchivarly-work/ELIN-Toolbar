@@ -1,6 +1,6 @@
 # ELIN Viewer Decisions (ADR)
 
-Stand: 2026-04-01
+Stand: 2026-04-13
 
 Dieses Dokument sammelt die bisher gemeinsam getroffenen Produkt- und Architekturentscheidungen.
 
@@ -197,6 +197,118 @@ Begruendung:
 
 Konsequenzen:
 - Aenderungen an Prioritaeten oder Architektur werden zuerst als ADR aktualisiert.
+
+---
+
+## ADR-010 - PDF-Export als Vektor-Komposition auf Original-PDF
+
+- Status: Accepted
+- Datum: 2026-04-09
+
+Kontext:
+- PDF-Export ist das wichtigste Endresultat fuer Baustelle und Review.
+- Screenshot-basierte Ansaetze (Canvas/html2pdf) verlieren Quell-PDF-Qualitaet.
+- Die Original-ACC-PDF enthaelt bereits Plandetails in hoher Qualitaet.
+
+Entscheidung:
+- PDF-Export wird als Vektor-Komposition implementiert: Original-PDF wird geladen (via `/api/pdf/source`), ELIN-Stempel und Zeichnungen werden als Vektor-Elemente (Linien, Pfade, Polygone, Text) direkt auf die PDF-Seite gezeichnet.
+- pdf-lib wird dynamisch per CDN im Browser geladen (keine Server-Abhaengigkeit).
+- Kein Screenshot- oder Canvas-basierter Ansatz.
+
+Begruendung:
+- Erhaelt die volle Quell-PDF-Qualitaet (Vektoren, Text, Schichten).
+- Stempel und Markups werden als scharfe Vektor-Elemente gerendert.
+- Keine serverseitige PDF-Verarbeitung noetig (reduziert Infrastruktur-Komplexitaet).
+
+Konsequenzen:
+- SVG-zu-PDF Mapping muss fuer alle Stempel-Elemente gepflegt werden.
+- Mehrseitige PDF-Behandlung erfordert Seitenzuordnung der Stempel (noch offen).
+- pdf-lib CDN-Verfuegbarkeit ist Laufzeitabhaengigkeit.
+
+---
+
+## ADR-011 - Zeichenwerkzeug als Draw-to-Stamp Pipeline
+
+- Status: Accepted
+- Datum: 2026-03-30
+
+Kontext:
+- Nutzer benoetigen freies Zeichnen (Pfeil, Freihand, Rechteck, Wolke, Text).
+- Autodesk MarkupsCore bietet Drawing-Tools, aber keine ELIN-spezifische Persistenz.
+- Stempel sind bereits persistiert, exportiert und in ACC-Issues ueberfuehrbar.
+
+Entscheidung:
+- Das Zeichenwerkzeug (ElinMarkupExtension) nutzt Autodesk MarkupsCore fuer die Zeichensession.
+- Beim Schliessen des Zeichen-Panels werden alle Zeichnungen in ELIN-Stempel konvertiert.
+- Konvertierte Zeichnungen werden mit SVG und viewBox als `type: "drawing"` Stempel persistiert.
+- Keine separate Persistenz-Schicht fuer MarkupsCore-Daten.
+
+Begruendung:
+- Wiederverwendung der vorhandenen Stempel-Pipeline (Persistenz, PDF-Export, ACC-Issues).
+- Keine doppelte Datenhaltung oder separate Restore-Logik.
+- Konsistentes Verhalten aller visuellen Elemente im Viewer.
+
+Konsequenzen:
+- Zeichnungen sind nach der Konvertierung nicht mehr als MarkupsCore-Objekte editierbar.
+- Nachtraegliches Bearbeiten von Zeichnungen erfordert neues Zeichnen und Loeschen des alten Stempels.
+- Pipeline funktioniert fuer alle aktuellen Tooltypen (Pfeil, Freihand, Rechteck, Wolke, Text).
+
+---
+
+## ADR-012 - Stamp-Persistenz auf Backend-Dateispeicherung
+
+- Status: Accepted
+- Datum: 2026-03-10
+
+Kontext:
+- Stempel wurden urspruenglich im Browser localStorage gespeichert.
+- localStorage ist geraete- und browsergebunden, kein Zugriff von anderen Geraeten.
+- Baustellennutzer wechseln zwischen Tablet, Desktop und Besprechungsraum.
+
+Entscheidung:
+- Stamp-Persistenz wird auf serverseitige Dateispeicherung migriert (`data/stamps/`).
+- API-Endpunkte: `POST /api/stamps/save` und `GET /api/stamps/load`.
+- Storage-Key: Base64url-kodierter Schluessel aus Modell-URN und View-GUID.
+- Legacy-Keys werden automatisch migriert.
+
+Begruendung:
+- Geraeteuebergreifender Zugriff auf gespeicherte Stempel.
+- Einheitliche Datenhaltung fuer spaetere Features (Offline-Sync, Versionierung).
+- Einfache Backup- und Debug-Moeglichkeit ueber Dateisystem.
+
+Konsequenzen:
+- Server muss Schreibzugriff auf `data/` haben.
+- Dateigroesse waechst mit Anzahl der Stempel pro Dokument/Version.
+- Spaeter ggf. Migration auf Datenbank noetig (bei Skalierung).
+
+---
+
+## ADR-013 - ACC Issue-Erstellung mit Soft-Success und Feature-Flags
+
+- Status: Accepted
+- Datum: 2026-03-09
+
+Kontext:
+- ACC-Tenants verhalten sich unterschiedlich bei Markup-Endpunkten und Issue-Payload-Formaten.
+- Einige Tenants unterstuetzen kein Custom SVG Markup-Embedding.
+- Issue-Erstellung und Markup-Embedding sind zwei getrennte ACC-Operationen.
+
+Entscheidung:
+- Issue-Erstellung und Markup-Embedding werden entkoppelt.
+- Wenn Markup-Embedding fehlschlaegt, wird das Issue trotzdem als Erfolg behandelt (Soft-Success mit Warnung).
+- Feature-Flags (`USE_2D_VECTOR_PIN`, `ENABLE_CONTAINER_MARKUP_POST`, `CLAMP_POS_DECIMALS`) steuern tenant-spezifisches Verhalten.
+- `MARKUPS_UNAVAILABLE_CACHE` verhindert wiederholte 404-Probes.
+- Runtime-Learning passt den bevorzugten 2D-Linked-Document-Typ nach Erfolg an.
+
+Begruendung:
+- Vermeidet harte Abbrueche bei funktionierender Kern-Issue-Erstellung.
+- Keine verwirrenden Duplikate durch Fallback-Erstellung ohne linkedDocuments.
+- Feature-Flags ermoeglichen Anpassung ohne Code-Aenderung.
+
+Konsequenzen:
+- UI muss Soft-Success-Warnungen klar kommunizieren.
+- Flags muessen bei neuen Tenants ggf. angepasst werden.
+- `/api/debug/build` zeigt aktuelle Flag-Konfiguration zur Laufzeit.
 
 ---
 

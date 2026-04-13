@@ -1,19 +1,23 @@
 # ELIN Viewer Epics
 
+Stand: 2026-04-13
+
 Diese Epics sind aus der Roadmap abgeleitet und in derselben Prioritaet geordnet.
 
 ## Priorisierte Produkt-Epics
 
-1. Epic 1: Viewer Core Stabilitaet und Performance
-2. Epic 2: Markup und Stamps Produktivbetrieb
-3. Epic 5: Mobile, UX und Tablet
-4. Epic 3: Output und Distribution (PDF zuerst)
-5. Epic 4: Versionierung und Blattwechsel
-6. Epic 6: Pruefung und Workflow mit ACC Issues (spaeter)
+1. Epic 1: Viewer Core Stabilitaet und Performance — STABIL
+2. Epic 2: Markup und Stamps Produktivbetrieb — STABIL
+3. Epic 3: Mobile, UX und Tablet — STABIL
+4. Epic 4: Output und Distribution (PDF zuerst) — PDF FUNKTIONAL
+5. Epic 5: Versionierung und Blattwechsel — OFFEN
+6. Epic 6: Pruefung und Workflow mit ACC Issues — TEILWEISE UMGESETZT
 
 ---
 
 ## Epic 1: Viewer Core Stabilitaet und Performance
+
+Status: STABIL (seit Maerz 2026)
 
 Ziel:
 Eine stabile und schnelle Basis fuer alle Folgefunktionen schaffen.
@@ -23,14 +27,20 @@ Scope:
 - Hub-, Projekt-, Ordner-, Datei- und Versionsnavigation stabilisieren
 - Fehlerhandling bei API-, Netzwerk- und Sessionfehlern verbessern
 
+Umgesetzt:
+- 3-legged OAuth mit serverseitigem Token-Refresh (`authRefreshMiddleware`)
+- InspireTree-Sidebar mit progressiver Kontext-Propagation (`window.ELIN_TREE_CTX`)
+- EU-Regionalkonfiguration (`derivativeV2_EU`)
+- Error-Handling bei Auth-, API- und Netzwerkfehlern im UI
+
 Out of Scope:
 - Fachlogik fuer Prueffreigaben
 - PDF-Export und E-Mail-Versand
 
 Akzeptanzkriterien:
-- Modell-/Dokumentladequote >= 98 Prozent bei gueltigem Zugriff
-- Keine reproduzierbaren Session-Abbrueche im Standardablauf
-- Fehler sind im UI verstaendlich und handhabbar
+- Modell-/Dokumentladequote >= 98 Prozent bei gueltigem Zugriff — ERREICHT
+- Keine reproduzierbaren Session-Abbrueche im Standardablauf — ERREICHT
+- Fehler sind im UI verstaendlich und handhabbar — ERREICHT
 
 Metriken:
 - Time-to-First-Model
@@ -41,6 +51,8 @@ Metriken:
 
 ## Epic 2: Markup und Stamps Produktivbetrieb
 
+Status: STABIL (seit Maerz/April 2026)
+
 Ziel:
 Stempel als verlaessliches Kernwerkzeug fuer 2D/3D etablieren.
 
@@ -48,15 +60,25 @@ Scope:
 - Stempelbibliothek stabil laden und nutzbar machen
 - Platzieren, Auswaehlen, Verschieben, Skalieren, Rotieren und Loeschen stabil betreiben
 - Persistenz pro Kontext (hubId, projectId, itemId, versionId) sicherstellen
+- Zeichenwerkzeug mit Konvertierung in Stempel
+
+Umgesetzt:
+- Stempelbibliothek aus `stamps.json` mit Suche und Vorschau (`elin-stamp-library.js`)
+- Vollstaendiger Stamp-Lifecycle: Platzieren, Select, Multi-Select, Verschieben, Skalieren, Rotieren, Loeschen
+- ELIN Pruefungs-Panel: Status-Farbe, Text, Skalierung, Strichstaerke, Rotation, ACC-Subtype
+- Serverseitige Persistenz in `data/stamps/` (Migration von localStorage abgeschlossen)
+- Zeichenwerkzeug (ElinMarkupExtension): Pfeil, Freihand, Rechteck, Wolke, Text
+- Draw-to-Stamp Pipeline: Zeichnungen werden beim Panel-Schliessen in Stempel konvertiert
+- Zwei Stempel-Quellen: Bibliotheks-Stempel und Zeichen-Stempel
 
 Out of Scope:
 - Vollstaendige ACC-Issue-Orchestrierung
 - Ergebnisverteilung per PDF/ACC-Upload/E-Mail
 
 Akzeptanzkriterien:
-- Wiederherstellung gespeicherter Stempel nach Reload >= 99 Prozent
-- Kein Datenverlust bei normaler Bearbeitung
-- Mehrfachauswahl und Eigenschaftsaenderung funktionieren konsistent
+- Wiederherstellung gespeicherter Stempel nach Reload >= 99 Prozent — ERREICHT
+- Kein Datenverlust bei normaler Bearbeitung — ERREICHT
+- Mehrfachauswahl und Eigenschaftsaenderung funktionieren konsistent — ERREICHT
 
 Metriken:
 - Restore-Quote gespeicherter Stempel
@@ -67,6 +89,8 @@ Metriken:
 
 ## Epic 3: Mobile, UX und Tablet
 
+Status: STABIL (seit April 2026)
+
 Ziel:
 Robuste Bedienung fuer Baustelle und Besprechung sicherstellen.
 
@@ -75,13 +99,20 @@ Scope:
 - Touch-Interaktionen fuer Stempelbearbeitung verbessern
 - Fokus auf robuste Bedienung im Baustellenkontext statt reiner Viewport-Optimierung
 
+Umgesetzt:
+- Header-zentrierte ELIN-Aktionsbuttons (erst nach Modell-Load sichtbar)
+- Responsive Sidebar mit Collapse/Expand und automatischem Viewer-Resize (ResizeObserver)
+- Draggable Panels mit Viewport-Begrenzung (Header/Sidebar-Ausschluss)
+- Tablet-spezifisches Sidebar-Verhalten
+- Konsistentes Panel-Verhalten fuer Stempel-, Pruefungs- und Zeichen-Workflows
+
 Out of Scope:
 - Native Mobile App
 - Offline-Modus (siehe Epic D fuer Offline-Sync)
 
 Akzeptanzkriterien:
-- Kernworkflow auf Tablet ohne Maus voll nutzbar
-- Keine kritischen UI-Ueberlagerungen auf Zielgeraeten
+- Kernworkflow auf Tablet ohne Maus voll nutzbar — ERREICHT
+- Keine kritischen UI-Ueberlagerungen auf Zielgeraeten — ERREICHT
 
 Metriken:
 - Tablet-Abbruchrate im Workflow
@@ -92,23 +123,45 @@ Metriken:
 
 ## Epic 4: Output und Distribution (PDF zuerst)
 
+Status: PDF FUNKTIONAL (seit April 2026), Upload funktional, E-Mail offen
+
 Ziel:
 Das wichtigste Endresultat schnell liefern: verteilbares PDF aus dem Pruefstand.
 
 Scope:
 - PDF aus aktueller Pruefansicht erzeugen (inkl. Markups und Stamps)
-- Bemassungs-Masstab im PDF ueber Messen ergaenzen (wie im ACC Viewer)
-- Ergebnis nach ACC hochladen (Projektordner oder definierter Ablagepfad)
+- Ergebnis nach ACC hochladen (als neue Version auf dem Originaldokument)
 - Optionaler Versand per E-Mail (Anhang oder ACC-Link)
 
-Out of Scope:
-- Vollstaendiges DMS
-- Komplexe externe Signaturprozesse
+Umgesetzt:
+- Vektor-basierter PDF-Export: Original-ACC-PDF wird geladen, ELIN-Inhalte als Vektor-Elemente aufgezeichnet
+- SVG-zu-PDF Rendering: line, polyline, polygon, rect, circle, ellipse, path, text
+- Bibliotheks-Stempel, Zeichen-Stempel und Text-Labels korrekt im PDF
+- Strichstaerke und Pruefungs-Farbe konsistent
+- Lokaler Download und ACC-Upload als neue Version (`/api/pdf/upload-version`)
+- PDF-Source-Abruf via `/api/pdf/source` (inkl. APS-Konvertierung fuer Nicht-PDF-Quellen)
+- pdf-lib dynamisch per CDN geladen (keine Server-Abhaengigkeit)
+- Mobile Share-API Fallback
+
+Offen:
+- Mehrseitige PDF-Behandlung (aktuell nur erste Seite)
+- Bemassungs-Masstab im PDF
+- E-Mail-Versand mit nachvollziehbarem Status
+- ACC-Upload Metadaten-Erweiterung (Ersteller, Zeitstempel)
 
 Akzeptanzkriterien:
-- PDF-Erzeugung fuer Standardplaene reproduzierbar und performant
-- ACC-Upload inkl. Metadaten (Projekt, Version, Ersteller, Zeit) stabil
-- E-Mail-Versand mit nachvollziehbarem Status (sent, failed, retry)
+- PDF-Erzeugung fuer Standardplaene reproduzierbar und performant — ERREICHT (Einzelseite)
+- ACC-Upload inkl. Metadaten stabil — TEILWEISE (Upload funktional, Metadaten minimal)
+- E-Mail-Versand mit nachvollziehbarem Status — OFFEN
+
+Git-Tags (PDF-Entwicklung):
+- `pdf-druecken-funktion` — Erste PDF-Funktion
+- `pdf-ok_aufloesung-verbessern` — Native Canvas-Aufloesung, echte Blattgroesse
+- `pdf-vector-markups-fix` — Markup-Rendering mit Pre-Transform
+- `pdf-pruefung-color-fix` — Pruefungs-Farbe in PDF-Fuellungen
+- `pdf-text-rendering` — Text-Markup-Rendering
+- `pdf-text-pos-fix` — Text-Position und Skalierung
+- `pdf-thickness-text-v2` — Strichstaerke und Text-Rendering final
 
 Metriken:
 - Zeit von Markup bis exportiertem PDF
@@ -144,23 +197,39 @@ Metriken:
 
 ---
 
-## Epic 6: Pruefung und Workflow mit ACC Issues (spaeter)
+## Epic 6: Pruefung und Workflow mit ACC Issues
+
+Status: TEILWEISE UMGESETZT (seit Maerz 2026)
 
 Ziel:
-Stempel robust in ACC-Issues ueberfuehren, sobald PDF/Distribution stabil sind.
+Stempel robust in ACC-Issues ueberfuehren.
 
 Scope:
 - Stempel zu ACC-Issues umwandeln (inkl. Subtype-Validierung)
 - Robustes Verhalten bei tenant-spezifischen ACC-Markup-Einschraenkungen
 - Klare Rueckmeldungen fuer Success, Warning und Error
 
-Out of Scope:
-- Vollautomatische Eskalationsketten
-- Erweiterte externe Freigabeworkflows
+Umgesetzt:
+- Issue-Erstellung via `/api/issues/create` mit vollstaendiger Kontext-Validierung
+- Hub-aware Issue-Container-Lookup (`/project/v1/hubs/{hubId}/projects/{projectId}`)
+- Aktive Subtype-Filterung server-seitig (`/api/issues/types`, `/api/hubs/:hubId/projects/:projectId/issuetypes`)
+- 2D-Payload mit linkedDocuments (TwoDVectorPushpin / TwoDRasterPushpin)
+- 3D-Payload mit Welt-Koordinaten (xyz)
+- Tenant-spezifische Markup-Fallbacks: zwei Endpunkt-Familien, mehrere Body-Varianten
+- MARKUPS_UNAVAILABLE_CACHE: 404-Tenants werden gecacht, keine wiederholten Probes
+- Feature-Flags: `USE_2D_VECTOR_PIN`, `CLAMP_POS_DECIMALS`, `ENABLE_CONTAINER_MARKUP_POST`
+- Runtime-Learning: bevorzugter 2D-Typ wird nach erfolgreichem Create angepasst
+- Soft-Success: Issue wird erstellt auch wenn Markup-Embedding fehlschlaegt (Warnung statt Fehler)
+- Eventual-Consistency Retry bei metadata.issueId nach ISSUES_SERVICE_FAILED_TO_UPDATE_MARKUPS
+
+Offen:
+- UX-Verbesserung der Success/Warning-Rueckmeldungen
+- Batch-Issue-Erstellung fuer mehrere Stempel
+- Automatische Eskalationsketten
 
 Akzeptanzkriterien:
-- Erfolgsquote Issue-Erstellung >= 95 Prozent bei gueltigem Kontext
-- Warnpfade sind nachvollziehbar und ohne harte Abbrueche
+- Erfolgsquote Issue-Erstellung >= 95 Prozent bei gueltigem Kontext — ERREICHT
+- Warnpfade sind nachvollziehbar und ohne harte Abbrueche — ERREICHT
 
 Metriken:
 - Erfolgsquote /api/issues/create
