@@ -1334,8 +1334,8 @@ app.post('/api/pdf/upload-version', authRefreshMiddleware, async (req, res) => {
         res.status(500).json({ success: false, message: err.message });
     }
 });
-app.get('/api/debug/types', async (req, res) => {
-    const token = req.session.internal_token;
+app.get('/api/debug/types', authRefreshMiddleware, async (req, res) => {
+    const token = req.internalOAuthToken.access_token;
     const projectId = normalizeProjectId(req.query.projectId);
 
     if (!projectId) {
@@ -1369,10 +1369,9 @@ app.get('/api/debug/types', async (req, res) => {
     }
 });
 
-app.get('/api/issues/types', async (req, res) => {
+app.get('/api/issues/types', authRefreshMiddleware, async (req, res) => {
     try {
-        const token = req.session.internal_token;
-        if (!token) throw new Error('Kein Benutzer-Token gefunden. Bitte neu einloggen.');
+        const token = req.internalOAuthToken.access_token;
 
         const reqProjectIdRaw = String(req.query.projectId || '').trim();
         const projectId = normalizeProjectId(reqProjectIdRaw);
@@ -1412,10 +1411,9 @@ app.get('/api/issues/types', async (req, res) => {
     }
 });
 
-app.get('/api/hubs/:hubId/projects/:projectId/issuetypes', async (req, res) => {
+app.get('/api/hubs/:hubId/projects/:projectId/issuetypes', authRefreshMiddleware, async (req, res) => {
     try {
-        const token = req.session.internal_token;
-        if (!token) throw new Error('Kein Benutzer-Token gefunden. Bitte neu einloggen.');
+        const token = req.internalOAuthToken.access_token;
 
         const hubId = normalizeHubId(req.params.hubId);
         const projectIdRaw = normalizeProjectIdWithPrefix(req.params.projectId);
@@ -1455,12 +1453,11 @@ app.get('/api/hubs/:hubId/projects/:projectId/issuetypes', async (req, res) => {
     }
 });
 
-app.post('/api/issues/create', async (req, res) => {
+app.post('/api/issues/create', authRefreshMiddleware, async (req, res) => {
     try {
         console.log(`🚀 /api/issues/create build=${SERVER_BUILD}`);
         const stampsData = Array.isArray(req.body.stamps) ? req.body.stamps : [];
-        const token = req.session.internal_token; 
-        if (!token) throw new Error("Kein Benutzer-Token gefunden. Bitte neu einloggen.");
+        const token = req.internalOAuthToken.access_token;
         if (stampsData.length === 0) throw new Error('Keine Stempel-Daten erhalten (stamps ist leer).');
 
         const reqProjectIdRaw = String(req.body.projectId || '').trim();
@@ -1891,12 +1888,11 @@ app.post('/api/issues/create', async (req, res) => {
     }
 });
 
-app.post('/api/markups/create', async (req, res) => {
+app.post('/api/markups/create', authRefreshMiddleware, async (req, res) => {
     try {
         console.log(`🚀 /api/markups/create build=${SERVER_BUILD}`);
         const stampsData = Array.isArray(req.body.stamps) ? req.body.stamps : [];
-        const token = req.session.internal_token;
-        if (!token) throw new Error('Kein Benutzer-Token gefunden. Bitte neu einloggen.');
+        const token = req.internalOAuthToken.access_token;
         if (stampsData.length === 0) throw new Error('Keine Stempel-Daten erhalten (stamps ist leer).');
 
         const createdMarkups = [];
