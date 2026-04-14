@@ -1,15 +1,15 @@
 # ELIN Viewer Epics
 
-Stand: 2026-04-13
+Stand: 2026-04-14
 
 Diese Epics sind aus der Roadmap abgeleitet und in derselben Prioritaet geordnet.
 
 ## Priorisierte Produkt-Epics
 
-1. Epic 1: Viewer Core Stabilitaet und Performance — STABIL
+1. Epic 1: Viewer Core Stabilitaet und Performance — HAERTUNG NOETIG
 2. Epic 2: Markup und Stamps Produktivbetrieb — STABIL
 3. Epic 3: Mobile, UX und Tablet — STABIL
-4. Epic 4: Output und Distribution (PDF zuerst) — PDF FUNKTIONAL
+4. Epic 4: Output und Distribution (PDF zuerst) — PDF TEILWEISE
 5. Epic 5: Versionierung und Blattwechsel — OFFEN
 6. Epic 6: Pruefung und Workflow mit ACC Issues — TEILWEISE UMGESETZT
 
@@ -17,7 +17,7 @@ Diese Epics sind aus der Roadmap abgeleitet und in derselben Prioritaet geordnet
 
 ## Epic 1: Viewer Core Stabilitaet und Performance
 
-Status: STABIL (seit Maerz 2026)
+Status: HAERTUNG NOETIG (Code-Analyse 2026-04-14: 78%)
 
 Ziel:
 Eine stabile und schnelle Basis fuer alle Folgefunktionen schaffen.
@@ -33,14 +33,17 @@ Umgesetzt:
 - EU-Regionalkonfiguration (`derivativeV2_EU`)
 - Error-Handling bei Auth-, API- und Netzwerkfehlern im UI
 
-Out of Scope:
-- Fachlogik fuer Prueffreigaben
-- PDF-Export und E-Mail-Versand
+Luecken (Code-Analyse):
+- `authRefreshMiddleware` fehlt auf Issue-Routes (`/api/issues/create`, `/api/issues/types`, `/api/hubs/:hubId/projects/:projectId/issuetypes`) — Token-Expiry bricht den wichtigsten Schreib-Flow ab
+- Kein zentrales Express Error-Middleware — unerwartete Fehler werden nicht einheitlich abgefangen
+- Kein OAuth-State-Parameter und kein PKCE im Auth-Flow
+- Viewer-Initialisierung: Token-Fetch-Fehler wird nur geloggt, kein UI-Fehler
+- Kontext-Propagation beschraenkt auf hubId, projectId, itemId, versionId, documentName (kein folderId etc.)
 
 Akzeptanzkriterien:
 - Modell-/Dokumentladequote >= 98 Prozent bei gueltigem Zugriff — ERREICHT
-- Keine reproduzierbaren Session-Abbrueche im Standardablauf — ERREICHT
-- Fehler sind im UI verstaendlich und handhabbar — ERREICHT
+- Keine reproduzierbaren Session-Abbrueche im Standardablauf — TEILWEISE (Issue-Routes betroffen)
+- Fehler sind im UI verstaendlich und handhabbar — TEILWEISE (kein zentraler Error-Handler)
 
 Metriken:
 - Time-to-First-Model
@@ -51,7 +54,7 @@ Metriken:
 
 ## Epic 2: Markup und Stamps Produktivbetrieb
 
-Status: STABIL (seit Maerz/April 2026)
+Status: STABIL (seit Maerz/April 2026, Code-Analyse 2026-04-14: 86%)
 
 Ziel:
 Stempel als verlaessliches Kernwerkzeug fuer 2D/3D etablieren.
@@ -70,6 +73,13 @@ Umgesetzt:
 - Zeichenwerkzeug (ElinMarkupExtension): Pfeil, Freihand, Rechteck, Wolke, Text
 - Draw-to-Stamp Pipeline: Zeichnungen werden beim Panel-Schliessen in Stempel konvertiert
 - Zwei Stempel-Quellen: Bibliotheks-Stempel und Zeichen-Stempel
+- Bulk-Kontext-Menü-Aktionen fuer selektierte Stempel
+- Draggable Text-Offsets auf Stempeln (implementiert und persistiert)
+
+Luecken (Code-Analyse):
+- Text-Tool Live-Sync absichtlich deaktiviert (Inline-Editor-Konflikt) — fragiler Workaround
+- MarkupsCore-Deletion greift auf Internals zu — Code warnt selbst vor Fragilitaet
+- Skalierung und Rotation nur ueber Properties-Panel (kein On-Canvas-Resize-Handle)
 
 Out of Scope:
 - Vollstaendige ACC-Issue-Orchestrierung
@@ -89,7 +99,7 @@ Metriken:
 
 ## Epic 3: Mobile, UX und Tablet
 
-Status: STABIL (seit April 2026)
+Status: STABIL (seit April 2026, Code-Analyse 2026-04-14: 84%)
 
 Ziel:
 Robuste Bedienung fuer Baustelle und Besprechung sicherstellen.
@@ -103,8 +113,12 @@ Umgesetzt:
 - Header-zentrierte ELIN-Aktionsbuttons (erst nach Modell-Load sichtbar)
 - Responsive Sidebar mit Collapse/Expand und automatischem Viewer-Resize (ResizeObserver)
 - Draggable Panels mit Viewport-Begrenzung (Header/Sidebar-Ausschluss)
-- Tablet-spezifisches Sidebar-Verhalten
+- Tablet-spezifisches Sidebar-Verhalten (Auto-Collapse bei Versionsauswahl)
 - Konsistentes Panel-Verhalten fuer Stempel-, Pruefungs- und Zeichen-Workflows
+
+Luecken (Code-Analyse):
+- Responsive Layout vorhanden, aber wenig geraete-spezifische Touch-Interaktionstiefe
+- Kein dedizierter Touch-Event-Layer fuer Stempelbearbeitung (nur Standard-Touch-Mapping)
 
 Out of Scope:
 - Native Mobile App
@@ -123,7 +137,7 @@ Metriken:
 
 ## Epic 4: Output und Distribution (PDF zuerst)
 
-Status: PDF FUNKTIONAL (seit April 2026), Upload funktional, E-Mail offen
+Status: PDF TEILWEISE (seit April 2026, Code-Analyse 2026-04-14: 60%), Upload funktional, E-Mail offen
 
 Ziel:
 Das wichtigste Endresultat schnell liefern: verteilbares PDF aus dem Pruefstand.
@@ -135,18 +149,25 @@ Scope:
 
 Umgesetzt:
 - Vektor-basierter PDF-Export: Original-ACC-PDF wird geladen, ELIN-Inhalte als Vektor-Elemente aufgezeichnet
-- SVG-zu-PDF Rendering: line, polyline, polygon, rect, circle, ellipse, path, text
-- Bibliotheks-Stempel, Zeichen-Stempel und Text-Labels korrekt im PDF
-- Strichstaerke und Pruefungs-Farbe konsistent
+- SVG-zu-PDF Stamp-Rendering: line, polyline, polygon, rect, circle, ellipse, path, text (Parser vollstaendig)
+- Bibliotheks-Stempel, Zeichen-Stempel und Text-Labels im PDF
 - Lokaler Download und ACC-Upload als neue Version (`/api/pdf/upload-version`)
 - PDF-Source-Abruf via `/api/pdf/source` (inkl. APS-Konvertierung fuer Nicht-PDF-Quellen)
 - pdf-lib dynamisch per CDN geladen (keine Server-Abhaengigkeit)
 - Mobile Share-API Fallback
 
+Luecken (Code-Analyse):
+- **Markup-Renderer nur path + text**: Der direkte Markup-Renderer (fuer Zeichen-Stempel) behandelt nur `path` und `text`. Andere SVG-Elemente (line, polyline, polygon, rect, circle, ellipse) als Markup-Zeichnung werden uebersprungen.
+- **Polygon/Rect nur Outline**: Im Stamp-Renderer werden `polygon` und `rect` als Umriss gezeichnet, Fill-Farbe wird nicht gerendert.
+- **Nur erste Seite**: `pdfDoc.getPages()[0]` — keine Mehrseitenbehandlung
+- **Strichstaerke und Pruefungs-Farbe**: Weitgehend konsistent, aber Fill-Verhalten unvollstaendig
+
 Offen:
-- Mehrseitige PDF-Behandlung (aktuell nur erste Seite)
+- Mehrseitige PDF-Behandlung
+- Markup-Renderer auf alle SVG-Elementtypen erweitern
+- Fill-Farbe fuer Polygon/Rect im Stamp-Renderer
 - Bemassungs-Masstab im PDF
-- E-Mail-Versand mit nachvollziehbarem Status
+- E-Mail-Versand (kein Code vorhanden)
 - ACC-Upload Metadaten-Erweiterung (Ersteller, Zeitstempel)
 
 Akzeptanzkriterien:
@@ -199,7 +220,7 @@ Metriken:
 
 ## Epic 6: Pruefung und Workflow mit ACC Issues
 
-Status: TEILWEISE UMGESETZT (seit Maerz 2026)
+Status: TEILWEISE UMGESETZT (seit Maerz 2026, Code-Analyse 2026-04-14: 72%)
 
 Ziel:
 Stempel robust in ACC-Issues ueberfuehren.
@@ -221,11 +242,18 @@ Umgesetzt:
 - Runtime-Learning: bevorzugter 2D-Typ wird nach erfolgreichem Create angepasst
 - Soft-Success: Issue wird erstellt auch wenn Markup-Embedding fehlschlaegt (Warnung statt Fehler)
 - Eventual-Consistency Retry bei metadata.issueId nach ISSUES_SERVICE_FAILED_TO_UPDATE_MARKUPS
+- **Batch-Issue-Erstellung**: Frontend sendet alle selektierten Stamps, Backend iteriert — FUNKTIONAL
+- Standalone Markup-Endpunkt `/api/markups/create` als sekundaerer Fallback vorhanden
+
+Luecken (Code-Analyse):
+- `authRefreshMiddleware` fehlt auf allen Issue-Routes — Token-Expiry bricht Schreib-Flow ab
+- Runtime-Learning nur In-Memory (Verlust bei Restart)
+- MARKUPS_UNAVAILABLE_CACHE nur In-Memory (Verlust bei Restart, keine Eviction)
 
 Offen:
+- Auth-Refresh auf Issue-Routes hinzufuegen
 - UX-Verbesserung der Success/Warning-Rueckmeldungen
-- Batch-Issue-Erstellung fuer mehrere Stempel
-- Automatische Eskalationsketten
+- Runtime-Caches persistieren
 
 Akzeptanzkriterien:
 - Erfolgsquote Issue-Erstellung >= 95 Prozent bei gueltigem Kontext — ERREICHT

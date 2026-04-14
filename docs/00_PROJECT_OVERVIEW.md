@@ -1,6 +1,6 @@
 # ELIN ACC Viewer – Projektüberblick
 
-Stand: 2026-04-13
+Stand: 2026-04-14
 
 Der ELIN ACC Viewer soll 2D- und 3D-Unterlagen in ACC so nutzbar machen, dass Baustelle, Prüfung und Koordination schneller markieren, prüfen, verfolgen und übergeben können als im Standard-ACC-Workflow.
 
@@ -34,6 +34,8 @@ Pläne und Modelle sollen im Baustellen- und Prüfkontext schneller markiert, ge
 - ELIN Pruefungs-Panel: Status-Farbe, Text, Skalierung, Strichstaerke, Rotation, ACC-Subtype
 - Serverseitige Persistenz pro Dokument-/Versionskontext (`data/stamps/`)
 - Migration von localStorage auf Backend-Dateispeicherung abgeschlossen
+- Bulk-Kontext-Menue-Aktionen fuer selektierte Stempel
+- Draggable Text-Offsets auf Stempeln (persistiert)
 
 ### Zeichenwerkzeug (ElinMarkupExtension)
 - Zeichnen mit Pfeil, Freihand, Rechteck, Wolke und Text via Autodesk MarkupsCore
@@ -43,20 +45,31 @@ Pläne und Modelle sollen im Baustellen- und Prüfkontext schneller markiert, ge
 
 ### PDF-Export
 - Vektor-basierter PDF-Export: Original-ACC-PDF wird geladen, ELIN-Inhalte werden als Vektor-Elemente aufgezeichnet
-- Unterstuetzte SVG-Elemente: line, polyline, polygon, rect, circle, ellipse, path, text
-- Bibliotheks-Stempel, Zeichen-Stempel und Text-Labels werden korrekt exportiert
-- Strichstaerke, Pruefungs-Farbe und Textdarstellung im PDF konsistent
+- SVG-Parser erkennt: line, polyline, polygon, rect, circle, ellipse, path, text
+- Stamp-Renderer: alle Elementtypen (polygon/rect nur Outline, kein Fill)
+- Markup-Renderer: nur path und text (andere Elementtypen werden uebersprungen)
+- Bibliotheks-Stempel, Zeichen-Stempel und Text-Labels werden exportiert
+- Nur erste PDF-Seite (mehrseitig noch offen)
 - Download lokal oder Upload als neue ACC-Version moeglich
 - pdf-lib wird dynamisch per CDN geladen (keine Server-Abhaengigkeit)
 
 ### ACC Issue-Integration
-- Stempel koennen als ACC-Issues mit Pushpin erstellt werden
+- Stempel koennen als ACC-Issues mit Pushpin erstellt werden (Einzel und Batch)
 - Hub-aware Subtype-Validierung (nur aktive Subtypes)
 - 2D-Payload mit linkedDocuments (TwoDVectorPushpin / TwoDRasterPushpin)
 - 3D-Payload mit Welt-Koordinaten
 - Tenant-spezifische Markup-Fallbacks mit Feature-Flags
-- Runtime-Learning: bevorzugter 2D-Linked-Document-Typ wird nach Erfolg angepasst
+- Runtime-Learning: bevorzugter 2D-Linked-Document-Typ wird nach Erfolg angepasst (In-Memory)
 - Soft-Success bei Markup-Einschraenkungen (Issue wird erstellt, Warnung wird angezeigt)
+- Hinweis: `authRefreshMiddleware` fehlt auf Issue-Routes (Token-Expiry-Risiko)
+
+### Bekannte Luecken (Code-Analyse 2026-04-14)
+- Auth-Refresh fehlt auf Issue-Routes und Issue-Type-Routes
+- Cookie-Flags (`secure`, `sameSite`, `httpOnly`) nicht gesetzt
+- Kein CSRF-Schutz auf POST-Endpunkten
+- Kein zentrales Express Error-Middleware
+- Kein OAuth-State-Parameter / PKCE
+- Runtime-Caches (2D-Typ-Learning, Markup-Unavailable) nur In-Memory
 
 ### UI und Tablet
 - Header-zentrierte ELIN-Aktionsbuttons (erst nach Modell-Load sichtbar)

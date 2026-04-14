@@ -1,10 +1,10 @@
 # ELIN Viewer - Progress Control
 
-Stand: 2026-04-13
+Stand: 2026-04-14
 
 ## Executive Summary
 
-Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/Stamps, Tablet-UI und PDF-Export sind funktional. Der aktive Branch ist `feature/elin-zeichnen-redesign` mit Head-Tag `pdf-thickness-text-v2`. Die wichtigsten Ergebnisse seit dem letzten Review: Vektor-basierter PDF-Export ist produktiv nutzbar, ACC Issue-Erstellung ist mit tenant-spezifischen Fallbacks stabil, das Zeichenwerkzeug konvertiert Markups in persistierte Stempel. Naechste Prioritaeten: Mehrseitige PDF-Behandlung, E-Mail-Versand und Versionierung/Blattwechsel.
+Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/Stamps, Tablet-UI und PDF-Export sind funktional. Der aktive Branch ist `feature/elin-zeichnen-redesign` mit Head-Tag `pdf-thickness-text-v2`. Eine Code-Analyse vom 2026-04-14 hat die Completion-Werte korrigiert und Haertungsluecken identifiziert (Auth-Refresh auf Issue-Routes, Cookie-Flags, PDF-Renderer-Abdeckung). Naechste Prioritaeten: Auth/Security-Haertung, PDF-Renderer-Korrektur, dann Mehrseitige PDF-Behandlung und E-Mail-Versand.
 
 ---
 
@@ -14,16 +14,16 @@ Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/
 
 | Epic | Status | Completion | Bemerkung |
 |------|--------|------------|-----------|
-| Epic 1: Viewer Core | 🟢 Stabil | 95% | Auth, Navigation, Error-Handling funktional |
-| Epic 2: Markup & Stamps | 🟢 Stabil | 97% | Stempel + Zeichnen + Persistenz produktiv |
-| Epic 3: Mobile / UX / Tablet | 🟢 Stabil | 95% | Header, Sidebar, Panels responsive |
-| Epic 4: Output & Distribution | 🟡 In Progress | 70% | PDF funktional, Upload funktional, E-Mail offen |
+| Epic 1: Viewer Core | � Haertung noetig | 78% | Auth-Refresh fehlt auf Issue-/PDF-Routes, kein Express Error-Middleware |
+| Epic 2: Markup & Stamps | 🟢 Stabil | 86% | Kernfunktionen produktiv, Text-Tool und MarkupsCore-Deletion fragil |
+| Epic 3: Mobile / UX / Tablet | 🟢 Stabil | 84% | Layout responsive, wenig geraete-spezifische Touch-Tiefe |
+| Epic 4: Output & Distribution | 🟡 In Progress | 60% | PDF Einzelseite funktional, Renderer-Luecken bei Markup-Elementen |
 
 ### NEXT-Phase — Teilweise begonnen
 
 | Epic | Status | Completion | Bemerkung |
 |------|--------|------------|-----------|
-| Epic 6: Pruefung & Workflow (Issues) | 🟡 In Progress | 75% | Issue-Erstellung funktional, UX-Verbesserung offen |
+| Epic 6: Pruefung & Workflow (Issues) | 🟡 In Progress | 72% | Issue-Erstellung funktional, Batch existiert, Auth-Refresh fehlt auf Routes |
 | Epic 5: Versionierung & Blattwechsel | 🔴 Not Started | 0% | Abhaengig von stabilem Stamp/Issue-Kontext |
 
 ### LATER-Phase — Roadmap
@@ -36,8 +36,8 @@ Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/
 
 | Epic | Status | Completion | Fokus |
 |------|--------|------------|-------|
-| Epic A: Security & Permissions | 🟡 In Progress | 45% | Sicherheitskonzept dokumentiert, Cookie-Haertung offen |
-| Epic B: Reliability & Observability | 🟡 In Progress | 60% | Feature-Flags, Fallback-Caching, strukturierte Logs |
+| Epic A: Security & Permissions | � Haertung noetig | 28% | Cookie-Flags fehlen, kein CSRF, kein OAuth-State, Refresh-Token im Client-Cookie |
+| Epic B: Reliability & Observability | 🟡 In Progress | 55% | Feature-Flags aktiv, aber Runtime-Caches nur In-Memory (Verlust bei Restart) |
 | Epic C: Datenqualitaet & Nachvollziehbarkeit | 🟢 Stabil | 75% | Kontextgebundene Persistenz, ID-Konsistenz |
 
 ---
@@ -104,8 +104,10 @@ Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/
 
 ### Viewer Core (Epic 1)
 - **Model-Load-Quote**: Target >= 98%, aktuell: ~98% (stabil im Standardablauf)
-- **Auth-Fehlerquote**: Target < 2%, aktuell: < 2% (Token-Refresh funktional)
+- **Auth-Fehlerquote**: Target < 2%, aktuell: < 2% (Token-Refresh auf Hub-/PDF-Routes funktional)
+- **Auth-Refresh-Abdeckung**: LUECKE — Issue-Routes (`/api/issues/*`) und Issue-Type-Routes nutzen NICHT `authRefreshMiddleware`
 - **API-Fehlerquote Navigationsendpunkte**: Target < 1%, aktuell: < 1%
+- **Express Error-Middleware**: FEHLEND — kein zentraler Error-Handler
 
 ### Markup & Stamps (Epic 2)
 - **Restore-Quote gespeicherter Stempel**: Target >= 99%, aktuell: ~99% (Backend-Persistenz)
@@ -128,7 +130,11 @@ Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/
 
 ### Querschnittliche KPIs
 - **Feature-Flag Pruefbarkeit**: `/api/debug/build` aktiv
-- **Tenant-Fallback-Caching**: MARKUPS_UNAVAILABLE_CACHE aktiv
+- **Tenant-Fallback-Caching**: MARKUPS_UNAVAILABLE_CACHE aktiv (nur In-Memory, Verlust bei Restart)
+- **Runtime-Learning 2D-Typ**: Aktiv (nur In-Memory, Verlust bei Restart)
+- **Cookie-Security-Flags**: FEHLEND (secure, sameSite, httpOnly nicht gesetzt)
+- **CSRF-Schutz**: FEHLEND (kein Middleware auf POST-Endpunkten)
+- **OAuth-State-Validierung**: FEHLEND (kein State-Parameter, kein PKCE)
 
 ---
 
@@ -150,42 +156,62 @@ Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/
 
 ## Known Issues & Blockers
 
+### Kritisch (Haertung vor neuen Features)
+1. **Auth-Refresh auf Issue-Routes fehlend**: `/api/issues/create`, `/api/issues/types` und `/api/hubs/:hubId/projects/:projectId/issuetypes` nutzen nicht `authRefreshMiddleware`. Bei abgelaufenem Token bricht der wichtigste Schreib-Flow ab.
+2. **Cookie-Security-Flags fehlend**: `secure`, `sameSite`, `httpOnly` nicht in der Session-Konfiguration gesetzt. Refresh-Token liegt im Client-Cookie ohne Haertung.
+3. **Kein CSRF-Schutz**: Kein CSRF-Middleware auf POST-Endpunkten (`/api/issues/create`, `/api/stamps/save`, `/api/pdf/upload-version`).
+
 ### Hohe Prioritaet
-1. **Mehrseitige PDF-Behandlung**: Aktuell wird nur die erste Seite exportiert. Relevant fuer Plaene mit mehreren Blaettern.
-2. **ACC-Tenant Markup-Endpunkt-Varianz**: Tenant-abhaengiges Verhalten bei Custom SVG Markup. Loesungsansatz: MARKUPS_UNAVAILABLE_CACHE und Feature-Flags (umgesetzt).
+4. **PDF Markup-Renderer Luecken**: Direkter Markup-Renderer behandelt nur `path` und `text`. Andere SVG-Elemente (line, polyline, polygon, rect, circle, ellipse) als Markup-Zeichnung werden uebersprungen. Polygon/Rect im Stamp-Renderer nur Outline ohne Fill.
+5. **Mehrseitige PDF-Behandlung**: Aktuell wird nur die erste Seite exportiert (`pdfDoc.getPages()[0]`).
+6. **ACC-Tenant Markup-Endpunkt-Varianz**: Tenant-abhaengiges Verhalten bei Custom SVG Markup. Loesungsansatz: MARKUPS_UNAVAILABLE_CACHE und Feature-Flags (umgesetzt).
 
 ### Mittlere Prioritaet
-3. **E-Mail-Versand**: Noch nicht implementiert. Design-Entscheidung offen (SMTP, ACC-Link, Anhang).
-4. **Session-Ablauf bei langen Feldarbeiten**: OAuth-Token koennen auf Baustelle ohne Netz ablaufen. Loesungsansatz: Epic D Offline-Queue.
-5. **PDF-Upload Metadaten**: Upload funktional, aber Metadaten (Ersteller, Zeitstempel) noch minimal.
+7. **E-Mail-Versand**: Noch nicht implementiert. Kein Code vorhanden. Design-Entscheidung offen.
+8. **Runtime-Caches nur In-Memory**: Bevorzugter 2D-Typ und MARKUPS_UNAVAILABLE_CACHE gehen bei Server-Neustart verloren. Persistierung als Datei empfohlen.
+9. **Express Error-Middleware fehlend**: Kein zentraler Error-Handler. Unerwartete Fehler werden nicht einheitlich abgefangen.
+10. **Zeichenwerkzeug Text-Tool fragil**: Live-Sync absichtlich deaktiviert wegen Inline-Editor-Konflikt. MarkupsCore-Deletion greift auf Internals zu.
+11. **PDF-Upload Metadaten**: Upload funktional, aber Metadaten (Ersteller, Zeitstempel) noch minimal.
 
 ### Backlog / Gering
-6. **Performance bei 1000+ Stamps**: Grosse Stempel-Sammlungen koennen UI verlangsamen (Edge Case).
-7. **Batch-Issue-Erstellung**: Mehrere Stempel gleichzeitig als Issues erstellen.
+12. **Performance bei 1000+ Stamps**: Grosse Stempel-Sammlungen koennen UI verlangsamen (Edge Case).
+13. **OAuth State/PKCE**: Kein State-Parameter und kein PKCE im Auth-Flow.
 
 ---
 
 ## Naechste Ziele
 
-1. **Mehrseitige PDF-Behandlung**
+1. **Auth-Refresh und Security-Haertung** (Kritisch)
+   - Scope: `authRefreshMiddleware` auf Issue-Routes, Cookie-Flags, CSRF-Schutz
+   - Status: OFFEN — kleiner Aufwand, kritischer Impact
+
+2. **PDF Markup-Renderer vervollstaendigen** (Hoch)
+   - Scope: Alle SVG-Elemente im Markup-Renderer, Fill-Farbe fuer Polygon/Rect
+   - Status: OFFEN
+
+3. **Mehrseitige PDF-Behandlung** (Hoch)
    - Scope: Stempel auf korrekte PDF-Seite zuordnen und rendern
    - Status: OFFEN
 
-2. **E-Mail-Versand Design & Prototyp**
+4. **Runtime-Caches persistieren** (Mittel)
+   - Scope: 2D-Typ-Learning und MARKUPS_UNAVAILABLE_CACHE als Datei statt In-Memory
+   - Status: OFFEN
+
+5. **Express Error-Middleware** (Mittel)
+   - Scope: Zentraler Error-Handler fuer unerwartete Fehler
+   - Status: OFFEN
+
+6. **E-Mail-Versand Design & Prototyp**
    - Scope: Versandweg entscheiden, Dialog-UI, Statusrueckmeldung
    - Status: OFFEN
 
-3. **Epic 5: Versionierung & Blattwechsel starten**
+7. **Epic 5: Versionierung & Blattwechsel starten**
    - Scope: Blattwechsel ohne Kontextverlust, Versionsvergleich
    - Status: OFFEN
 
-4. **Epic 6: Issue-UX verbessern**
-   - Scope: Klarere Success/Warning Rueckmeldungen, Batch-Erstellung
-   - Status: OFFEN
-
-5. **Querschnitts-Epic A: Cookie-Haertung und Session-Store**
-   - Scope: Empfehlungen aus SECURITY.md umsetzen
-   - Status: OFFEN
+8. **Epic 6: Issue-UX verbessern**
+   - Scope: Klarere Success/Warning Rueckmeldungen
+   - Status: OFFEN (Batch-Erstellung bereits implementiert)
 
 ---
 
@@ -193,6 +219,7 @@ Der ELIN Viewer hat die NOW-Phase weitgehend abgeschlossen. Viewer Core, Markup/
 
 | Datum | Ereignis |
 |-------|----------|
+| 2026-04-14 | Code-Analyse: Completion-Werte korrigiert, Haertungsluecken identifiziert (Auth-Refresh, Cookie-Flags, CSRF, PDF-Renderer), Batch-Issue als implementiert erkannt |
 | 2026-04-10 | Tags `pdf-vector-markups-fix` bis `pdf-thickness-text-v2`: PDF-Export Feinschliff in 5 Iterationen (Markup-Rendering, Pruefungs-Farbe, Text-Rendering, Text-Position, Strichstaerke) |
 | 2026-04-09 | Tag `pdf-ok_aufloesung-verbessern`: Vektor-PDF-Export implementiert (Plan + Markups, native Aufloesung, echte Blattgroesse, Auto-Crop) |
 | 2026-04-08 | Tags `pdf-druecken-funktion`: Erste PDF-Drucken-Funktion, Markup-Flow und Issue-Speicherung, ACC Sheet Context Fix |
