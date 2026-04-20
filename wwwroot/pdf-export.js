@@ -199,22 +199,45 @@ function drawStampOnPage(page, svgData, pdfX, pdfY, scaleFactor, rotDeg, colorHe
     }
 
     for (const el of elements) {
-        // Thickness proportional to stamp's rendered PDF size (not just SVG units)
+        // SVG stroke-width übernehmen, fallback auf Standardwert
+        const svgStrokeWidth = (typeof el.sw === 'number' && isFinite(el.sw)) ? el.sw : 2;
         const stampPdfSize = scaleFactor * viewBox.w;
-        const thickness = Math.max(stampPdfSize * 0.03, 0.3);
+        // Dicke proportional, SVG stroke-width direkt anwenden
+        const thickness = Math.max(stampPdfSize * 0.03, 0.3) * svgStrokeWidth;
         const hasFill = el.fill && el.fill !== 'none';
-        // Prüfung-Farbe auf Fill anwenden (wie _applyStampStyle im Viewer)
         const fillColor = hasFill ? color : undefined;
+
+        // SVG transform für alle Typen auswerten (Rotation, Skalierung)
+        let svgRot = 0, svgScaleX = 1, svgScaleY = 1;
+        if (el.transform) {
+            const rotMatch = el.transform.match(/rotate\(\s*([\d.e+-]+)\s*\)/i);
+            if (rotMatch) svgRot = parseFloat(rotMatch[1]) || 0;
+            const scMatch = el.transform.match(/scale\(\s*([\d.e+-]+)\s*[\,\s]\s*([\d.e+-]+)\s*\)/i);
+            if (scMatch) {
+                svgScaleX = parseFloat(scMatch[1]) || 1;
+                svgScaleY = parseFloat(scMatch[2]) || 1;
+            }
+        }
+
+        const applyTransform = (x, y) => {
+            let dx = (x - cx) * svgScaleX;
+            let dy = (y - cy) * svgScaleY;
+            const rad = -svgRot * Math.PI / 180;
+            const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+            const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+            return tx(cx + rx, cy + ry);
+        };
 
         switch (el.type) {
             case 'line': {
-                const a = tx(el.x1, el.y1), b = tx(el.x2, el.y2);
+                // Rotation/Skalierung auf beide Endpunkte anwenden
+                const a = applyTransform(el.x1, el.y1), b = applyTransform(el.x2, el.y2);
                 page.drawLine({ start: a, end: b, thickness, color });
                 break;
             }
             case 'polyline':
             case 'polygon': {
-                const pts = el.points.map(p => tx(p.x, p.y));
+                const pts = el.points.map(p => applyTransform(p.x, p.y));
                 for (let i = 0; i < pts.length - 1; i++) {
                     page.drawLine({ start: pts[i], end: pts[i + 1], thickness, color });
                 }
@@ -224,17 +247,34 @@ function drawStampOnPage(page, svgData, pdfX, pdfY, scaleFactor, rotDeg, colorHe
                 break;
             }
             case 'rect': {
+                const applyTransform = (x, y) => {
+                    let dx = (x - cx) * svgScaleX;
+                    let dy = (y - cy) * svgScaleY;
+                    const rad = -svgRot * Math.PI / 180;
+                    const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+                    const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+                    return tx(cx + rx, cy + ry);
+                };
                 const corners = [
-                    tx(el.x, el.y), tx(el.x + el.w, el.y),
-                    tx(el.x + el.w, el.y + el.h), tx(el.x, el.y + el.h)
+                    applyTransform(el.x, el.y), applyTransform(el.x + el.w, el.y),
+                    applyTransform(el.x + el.w, el.y + el.h), applyTransform(el.x, el.y + el.h)
                 ];
                 for (let i = 0; i < 4; i++)
                     page.drawLine({ start: corners[i], end: corners[(i + 1) % 4], thickness, color });
                 break;
             }
             case 'circle': {
-                const center = tx(el.cx, el.cy);
-                const rPt = el.r * scaleFactor;
+                // SVG circle: Skalierung und Rotation auf Mittelpunkt und Radius anwenden
+                const applyTransform = (x, y) => {
+                    let dx = (x - cx) * svgScaleX;
+                    let dy = (y - cy) * svgScaleY;
+                    const rad = -svgRot * Math.PI / 180;
+                    const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+                    const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+                    return tx(cx + rx, cy + ry);
+                };
+                const center = applyTransform(el.cx, el.cy);
+                const rPt = el.r * scaleFactor * Math.abs(svgScaleX);
                 page.drawEllipse({ x: center.x, y: center.y,
                     xScale: rPt, yScale: rPt,
                     borderColor: color, borderWidth: thickness,
@@ -242,25 +282,68 @@ function drawStampOnPage(page, svgData, pdfX, pdfY, scaleFactor, rotDeg, colorHe
                 break;
             }
             case 'ellipse': {
-                const center = tx(el.cx, el.cy);
+                const applyTransform = (x, y) => {
+                    let dx = (x - cx) * svgScaleX;
+                    let dy = (y - cy) * svgScaleY;
+                    const rad = -svgRot * Math.PI / 180;
+                    const rx = dx * Math.cos(rad) - dy * Math.sin(rad);
+                    const ry = dx * Math.sin(rad) + dy * Math.cos(rad);
+                    return tx(cx + rx, cy + ry);
+                };
+                const center = applyTransform(el.cx, el.cy);
                 page.drawEllipse({ x: center.x, y: center.y,
-                    xScale: el.rx * scaleFactor, yScale: el.ry * scaleFactor,
+                    xScale: el.rx * scaleFactor * Math.abs(svgScaleX), yScale: el.ry * scaleFactor * Math.abs(svgScaleY),
                     borderColor: color, borderWidth: thickness,
                     color: fillColor });
                 break;
             }
             case 'path': {
+                // TODO: SVG transform auf Pfad anwenden (hier nicht implementiert)
                 try {
                     page.drawSvgPath(el.d, {
                         x: pdfX - cx * scaleFactor,
                         y: pdfY + cy * scaleFactor,
-                        scale: scaleFactor,
+                        scale: scaleFactor * svgScaleX, // nur uniform
                         borderColor: color,
                         borderWidth: thickness,
                         color: fillColor
                     });
                 } catch (e) {
                     console.warn('[PDF-V] SVG-Path Fehler:', e.message);
+                }
+                break;
+            }
+            case 'text': {
+                try {
+                    const trMatch = (el.transform || '').match(
+                        /translate\(\s*([\d.e+-]+)\s*,\s*([\d.e+-]+)\s*\)/i);
+                    const scMatch = (el.transform || '').match(
+                        /scale\(\s*([\d.e+-]+)\s*[\,\s]\s*([\d.e+-]+)\s*\)/i);
+                    const rotMatch = (el.transform || '').match(
+                        /rotate\(\s*([\d.e+-]+)\s*\)/i);
+                    const txVal = trMatch ? parseFloat(trMatch[1]) : 0;
+                    const tyVal = trMatch ? parseFloat(trMatch[2]) : 0;
+                    const scX = scMatch ? parseFloat(scMatch[1]) : 1;
+                    const scY = scMatch ? parseFloat(scMatch[2]) : -1;
+                    const rotDeg = rotMatch ? parseFloat(rotMatch[1]) : 0;
+
+                    const modelX = txVal + (el.tspanX || 0) * scX;
+                    const modelY = tyVal + (el.tspanY || 0) * scY;
+                    const modelFontSize = el.fontSize * Math.abs(scX);
+                    const pdfFontSize = Math.max(0.5, scaleFactor * modelFontSize);
+                    const pdfText = el.text || '';
+                    const pdfXText = ((modelX - cx) * scaleFactor) + pdfX;
+                    const pdfYText = pdfY - ((modelY - cy) * scaleFactor);
+                    page.drawText(pdfText, {
+                        x: pdfXText,
+                        y: pdfYText,
+                        size: pdfFontSize,
+                        font: typeof font !== 'undefined' ? font : undefined,
+                        color: color,
+                        rotate: (rotDeg + svgRot) ? window.PDFLib.degrees(-(rotDeg + svgRot)) : undefined
+                    });
+                } catch (e) {
+                    console.warn('[PDF-V] Text Fehler:', e.message);
                 }
                 break;
             }
@@ -493,6 +576,7 @@ async function exportPdfBlob(viewer, fileName) {
     console.log('[PDF-V] Stamps:', stamps.length, '| Library:', !!(library && library.loaded),
                 '| baseSizePx:', baseSizePx);
 
+
     // 2. Modell BBox
     const bbox   = viewer.model.getBoundingBox();
     const modelW = bbox.max.x - bbox.min.x;
@@ -693,6 +777,16 @@ export function initPdfExport({ viewer }) {
         if (!viewer.model) { alert('Es ist noch kein Plan geladen.'); return; }
         const ctx = getTreeCtx();
         if (!isCtxComplete(ctx)) { alert('Bitte zuerst im Baum ein konkretes ACC-Sheet wählen.'); return; }
+
+        // Vor Export: Immer Markups live synchronisieren (auch wenn Panel offen)
+        try {
+            const elinMarkupExt = viewer.getExtension && viewer.getExtension('ElinMarkupExtension');
+            if (elinMarkupExt && typeof elinMarkupExt._syncLiveMarkupsToList === 'function') {
+                await elinMarkupExt._syncLiveMarkupsToList();
+            }
+        } catch (err) {
+            console.warn('[PDF-Export] Markup-LiveSync vor Export fehlgeschlagen:', err);
+        }
 
         let saved = '';
         try {

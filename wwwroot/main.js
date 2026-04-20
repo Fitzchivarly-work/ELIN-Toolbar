@@ -156,3 +156,31 @@ try {
     console.error(err);
 }
 
+// Helper: Prüft, ob ein 2D-PDF/Plan geladen ist (ACC Kontext)
+function isAcc2dPlanLoaded() {
+    // Prüfe, ob window.ELIN_TREE_CTX und window.activeViewer/model existieren und ob das Model 2D ist
+    const ctx = window.ELIN_TREE_CTX || {};
+    const viewer = window.activeViewer || (window.NOP_VIEWER && window.NOP_VIEWER.viewer);
+    if (!ctx || !ctx.hubId || !ctx.projectId || !ctx.itemId || !ctx.versionId) return false;
+    if (!viewer || !viewer.model) return false;
+    // Prüfe, ob das Model 2D ist (Forge API)
+    try {
+        if (typeof viewer.model.is2d === 'function') return !!viewer.model.is2d();
+        const data = viewer.model.getData && viewer.model.getData();
+        if (data && typeof data.is2d === 'boolean') return data.is2d;
+    } catch (e) {}
+    return false;
+}
+
+// Panels erst sichtbar machen, wenn ein 2D-PDF/Plan geladen ist
+function updatePanelButtonsVisibility() {
+    const visible = isAcc2dPlanLoaded();
+    setHeaderToolsVisible(visible);
+}
+
+// Reagiere auf Kontextwechsel und Model-Ladevorgänge
+window.addEventListener('elin-tree-context-changed', updatePanelButtonsVisibility);
+window.addEventListener('viewer-model-loaded', updatePanelButtonsVisibility);
+// Initial prüfen
+setTimeout(updatePanelButtonsVisibility, 500);
+

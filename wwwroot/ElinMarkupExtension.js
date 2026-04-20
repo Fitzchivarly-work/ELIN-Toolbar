@@ -224,6 +224,18 @@
       this._panel.style.display = 'block';
       if (this._launcherBtn) this._launcherBtn.style.display = 'none';
 
+      // DEBUG: Panel- und Body-Größe loggen
+      setTimeout(() => {
+        const panel = this._panel;
+        const body = panel.querySelector('.elin-markup-panel__body');
+        if (panel && body) {
+          const panelRect = panel.getBoundingClientRect();
+          const bodyRect = body.getBoundingClientRect();
+          console.log('[ELIN DEBUG] MarkupPanel: style.height=', panel.style.height, 'offsetHeight=', panel.offsetHeight, 'clientHeight=', panel.clientHeight, 'rect=', panelRect);
+          console.log('[ELIN DEBUG] MarkupPanel__body: style.height=', body.style.height, 'offsetHeight=', body.offsetHeight, 'clientHeight=', body.clientHeight, 'rect=', bodyRect);
+        }
+      }, 350);
+
       /* Always start fresh edit mode – MarkupsCore is cleared on close
          because drawings are converted to stamps on panel close. */
       this._refreshPanelState();
@@ -674,11 +686,11 @@
       panel.style.display = 'none';
 
       panel.innerHTML = [
-        '<div class="elin-markup-panel__header">',
+        '<div class="elin-markup-panel__header" data-role="header">',
         '  <div class="elin-markup-panel__title">ELIN Zeichnen/Markieren</div>',
         '  <button class="elin-btn elin-btn--ghost" type="button" data-action="close">\u2715</button>',
         '</div>',
-        '<div class="elin-markup-panel__body">',
+        '<div class="elin-markup-panel__body" data-role="body">',
         '  <div class="elin-markup-panel__section">',
         '    <div class="elin-markup-panel__label">Werkzeug</div>',
         '    <select class="elin-select" data-role="toolselect"></select>',
@@ -695,6 +707,24 @@
         '</div>'
       ].join('\n');
 
+      // Collapse-Mechanik wie Stempel-Bibliothek
+      const header = panel.querySelector('[data-role="header"]');
+      if (header) {
+        header.style.cursor = 'pointer';
+        header.addEventListener('click', (ev) => {
+          if (safeClosest(ev.target, '[data-action="close"]')) return;
+          // Entferne alle height/max-height Inline-Styles, damit nur CSS greift
+          panel.style.height = '';
+          panel.style.maxHeight = '';
+          const body = panel.querySelector('.elin-markup-panel__body');
+          if (body) {
+            body.style.height = '';
+            body.style.maxHeight = '';
+          }
+          panel.classList.toggle('is-collapsed');
+        });
+      }
+
       /* Tool dropdown */
       const toolSel = panel.querySelector('[data-role="toolselect"]');
       toolSel.innerHTML = MARKUP_TOOL_DEFS.map((t) => '<option value="' + t.id + '">' + t.label + '</option>').join('');
@@ -703,7 +733,6 @@
         const prevTool = this._activeToolId;
         this._activeToolId = toolSel.value || 'arrow';
         if (this._isEditMode) {
-          /* Sync list when leaving text tool (was skipped during text editing) */
           if (prevTool === 'text') this._syncLiveMarkupsToList();
           this._applyActiveTool().catch((err) => this._setMeta('Werkzeug Fehler: ' + err.message));
         }
