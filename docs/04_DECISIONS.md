@@ -1,6 +1,6 @@
 # ELIN Viewer Decisions (ADR)
 
-Stand: 2026-03-16
+Stand: 2026-04-27
 
 Dieses Dokument sammelt die bisher gemeinsam getroffenen Produkt- und Architekturentscheidungen.
 
@@ -155,7 +155,36 @@ Konsequenzen:
 
 ---
 
-## ADR-008 - Tenant-Variabilitaet bei Markup/Issue-Endpunkten
+## ADR-008 - Server-Side Sessions statt Cookie-Session
+
+- Status: Accepted
+- Datum: 2026-04-27
+
+Kontext:
+- `cookie-session` speichert alle Session-Daten (inkl. `internal_token`, `refresh_token`) direkt im Browser-Cookie.
+- Der Cookie ist HMAC-signiert, aber nicht verschluesselt: Token sind fuer jeden lesbar, der den Cookie abfangen kann.
+- `internal_token` traegt die Scopes `DataRead`, `DataWrite`, `DataCreate` und sollte den Server nie verlassen.
+
+Entscheidung:
+- `cookie-session` wird durch eine server-seitige In-Memory-Session-Middleware ersetzt (implementiert direkt in `server.js` mit Node.js eingebautem `crypto`-Modul).
+- Der Browser-Cookie enthaelt ausschliesslich eine opaque Session-ID (32 zufaellige Bytes, hex-kodiert).
+- Cookie-Flags: `HttpOnly`, `SameSite=Lax`, `Secure` im Produktionsbetrieb.
+- Sessions laufen nach 24h automatisch ab; abgelaufene Eintraege werden stuendlich bereinigt.
+
+Begruendung:
+- Tokens verlassen den Server nicht mehr.
+- Sessions sind serverseitig invalidierbar (Logout funktioniert korrekt).
+- Kein externes npm-Paket noetig (Firmenproxy blockierte `random-bytes`).
+
+Konsequenzen:
+- Sessions sind In-Memory und gehen bei Server-Neustart verloren (Nutzer muessen sich neu einloggen).
+- Fuer Multi-Instance-Deployments wird spaeter ein persistenter Session-Store (z.B. Redis) benoetigt.
+- `req.session.destroy()` in `routes/auth.js` ersetzt `req.session = null` (cookie-session-spezifisch).
+- `cookie-session` wurde aus `package.json` entfernt.
+
+---
+
+## ADR-009 - Tenant-Variabilitaet bei Markup/Issue-Endpunkten
 
 - Status: Accepted
 - Datum: 2026-03-16
@@ -176,7 +205,7 @@ Konsequenzen:
 
 ---
 
-## ADR-009 - Dokumentationsstruktur als Fuehrungsartefakt
+## ADR-010 - Dokumentationsstruktur als Fuehrungsartefakt
 
 - Status: Accepted
 - Datum: 2026-03-16
@@ -204,13 +233,13 @@ Konsequenzen:
 
 ### P-001 - PDF-Engine Auswahl
 - Status: Pending
-- Zieltermin: 2026-03-30
+- Zieltermin: 2026-05-15
 - Optionen: pdfkit, pdf-lib, browserbasierter Render-Ansatz
 - Entscheidungskriterien: Layouttreue, Performance, Wartbarkeit, Integrationsaufwand
 
 ### P-002 - Versandstrategie E-Mail
 - Status: Pending
-- Zieltermin: 2026-03-30
+- Zieltermin: 2026-05-15
 - Optionen: SMTP direkt, API-Dienst, ACC-Link-only Versand
 - Entscheidungskriterien: Security, Zustellbarkeit, Betriebsaufwand
 
@@ -218,5 +247,11 @@ Konsequenzen:
 - Status: Pending
 - Zieltermin: vor Epic D Umsetzung
 - Optionen: last-write-wins, nutzergefuehrte Aufloesung, objektbasierte Merge-Regeln
+
+### P-004 - Session-Store fuer Multi-Instance-Betrieb
+- Status: Pending
+- Zieltermin: vor erstem produktivem Multi-Instance-Deployment
+- Optionen: Redis (connect-redis), PostgreSQL-basierter Store, sticky sessions
+- Entscheidungskriterien: Betriebsaufwand, Verfuegbarkeit in Firmeninfrastruktur, Skalierbarkeit
 - Entscheidungskriterien: Nachvollziehbarkeit, Fehlerquote, UX-Verstaendlichkeit
 

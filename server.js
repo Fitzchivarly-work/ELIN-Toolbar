@@ -1,8 +1,68 @@
 const express = require('express');
-const session = require('cookie-session');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { PORT, SERVER_SESSION_SECRET } = require('./config.js');
+
+// --- Server-side session middleware (no external dependency) ---
+const _sessionStore = new Map();
+const _SESSION_TTL = 24 * 60 * 60 * 1000; // 24h
+
+// Cleanup expired sessions every hour
+setInterval(() => {
+    const now = Date.now();
+    for (const [id, data] of _sessionStore) {
+        if (data._expires < now) _sessionStore.delete(id);
+    }
+}, 60 * 60 * 1000).unref();
+
+function _parseCookies(cookieHeader) {
+    const out = {};
+    if (!cookieHeader) return out;
+    cookieHeader.split(';').forEach(part => {
+        const idx = part.indexOf('=');
+        if (idx < 0) return;
+        out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    });
+    return out;
+}
+
+function sessionMiddleware(options = {}) {
+    const ttl = options.maxAge || _SESSION_TTL;
+    const name = 'elin_sid';
+    const secure = process.env.NODE_ENV === 'production';
+    return (req, res, next) => {
+        const cookies = _parseCookies(req.headers.cookie);
+        let sid = cookies[name];
+        let sess = sid ? _sessionStore.get(sid) : null;
+        if (!sess || sess._expires < Date.now()) {
+            sid = crypto.randomBytes(32).toString('hex');
+            sess = { _expires: Date.now() + ttl };
+            _sessionStore.set(sid, sess);
+        }
+        req.session = sess;
+        req.session.destroy = (cb) => {
+            _sessionStore.delete(sid);
+            req.session = null;
+            res.setHeader('Set-Cookie', `${name}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+            if (cb) cb();
+        };
+        const origWriteHead = res.writeHead.bind(res);
+        res.writeHead = function (...args) {
+            if (req.session) {
+                req.session._expires = Date.now() + ttl;
+                const flags = `HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(ttl / 1000)}${secure ? '; Secure' : ''}`;
+                res.setHeader('Set-Cookie', `${name}=${sid}; ${flags}`);
+            } else {
+                _sessionStore.delete(sid);
+                res.setHeader('Set-Cookie', `${name}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+            }
+            return origWriteHead(...args);
+        };
+        next();
+    };
+}
+// --- End session middleware ---
 const SERVER_BUILD = '2026-03-04-2d-markup-stable';
 const ACC_MARKUPS_POST_URL = process.env.ACC_MARKUPS_POST_URL || '';
 const MARKUPS_UNAVAILABLE_CACHE = new Set();
@@ -794,7 +854,7 @@ async function postContainerMarkup({ token, projectId, stamp, issueId, issuesCon
 
 let app = express();
 app.use(express.static('wwwroot'));
-app.use(session({ secret: SERVER_SESSION_SECRET, maxAge: 24 * 60 * 60 * 1000 }));
+app.use(sessionMiddleware({ maxAge: 24 * 60 * 60 * 1000 }));
 app.use(express.json()); 
 
 app.use(require('./routes/auth.js'));

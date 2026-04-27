@@ -1,6 +1,6 @@
 # ELIN Viewer - Progress Control
 
-Stand: 2026-03-16
+Stand: 2026-04-27
 
 ## Executive Summary
 
@@ -14,7 +14,7 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 | Epic | Status | Completion | Nächster Schritt |
 |------|--------|------------|------------------|
-| Epic 1: Viewer Core | 🟡 In Progress | 85% | Session/Token-Stabilität final testen, Error-Handling vervollständigen |
+| Epic 1: Viewer Core | 🟡 In Progress | 90% | Error-Handling vervollständigen, Model-Load-Quote messen |
 | Epic 2: Markup & Stamps | 🟢 Stable | 95% | Serverseitige Persistenz finalisieren, Lasttest durchführen |
 | Epic 3: Mobile / UX / Tablet | 🟢 Stable | 90% | Tablet-Workflow endnutzer-validieren |
 | Epic 4: Output & Distribution | 🔴 Not Started | 0% | PDF-Engine evaluieren, Design festlegen |
@@ -36,7 +36,7 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 | Epic | Status | Completion | Fokus |
 |------|--------|------------|-------|
-| Epic A: Security & Permissions | 🟡 In Progress | 40% | ACC-Projektvorlage + Rollen definieren |
+| Epic A: Security & Permissions | 🟡 In Progress | 65% | ACC-Projektvorlage + Rollen definieren; Server-Side Sessions umgesetzt |
 | Epic B: Reliability & Observability | 🟡 In Progress | 50% | Logs, Monitoring-Struktur, Error-Handling |
 | Epic C: Datenqualität & Nachvollziehbarkeit | 🟡 In Progress | 60% | ID-Konsistenz, Kontext-Binding, Historie |
 
@@ -49,6 +49,7 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 | Tag | Datum | Focus | Commit |
 |-----|-------|-------|--------|
 | `milestone-2026-03-16-tablet-ui-readme` | 2026-03-16 | Tablet UI Fixes + dokumentation (README, Roadmap, Epics) | 078f364 |
+| `develop-2026-04-27-session-security` | 2026-04-27 | Server-Side Sessions: cookie-session ersetzt durch In-Memory-Session mit Node crypto; Logout-Fix; Stamp-Daten + Logo-Assets committed | a74e6a2 |
 | `milestone-2026-03-10-pretest` | 2026-03-10 | Pre-Test Checkpoint für Stamps und Persistenz | (älter) |
 | `milestone-2026-03-10-central-stamp-storage` | 2026-03-10 | Zentrale Stamp-Ablage eingeführt | (älter) |
 
@@ -126,26 +127,31 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 1. ✅ **Dokumentation finalisiert** (Roadmap, Epics, README)
    - Status: DONE (Milestone 2026-03-16)
-   
-2. 🔵 **PDF-Engine evaluiert und entschieden**
+
+2. ✅ **Session-Sicherheit umgesetzt** (Epic A)
+   - `cookie-session` durch server-seitige In-Memory-Session ersetzt
+   - Tokens verlassen den Server nicht mehr
+   - Status: DONE (2026-04-27)
+
+3. 🔵 **PDF-Engine evaluiert und entschieden**
    - Scope: Vergleich pdfkit vs. pdf-lib für Baustellen-Anforderungen
    - Owner: Tech Lead
-   - Target: 2026-03-30
-   
-3. 🔵 **Epic 4 Design & Prototyp**
+   - Target: 2026-05-15
+
+4. 🔵 **Epic 4 Design & Prototyp**
    - Scope: Wireframes für PDF-Export, ACC-Upload-Flow, Mail-Dialog
    - Owner: Frontend Dev + UX
-   - Target: 2026-03-31
-   
-4. 🔵 **Querschnitts-Epic A: ACC-Projektvorlage Draft**
+   - Target: 2026-05-15
+
+5. 🔵 **Querschnitts-Epic A: ACC-Projektvorlage Draft**
    - Scope: Rollen- und Ablagestruktur definieren
    - Owner: Product/Tech Lead
-   - Target: 2026-03-23
-   
-5. 🔵 **Epic 1 Final Test & Stabilisierung**
-   - Scope: Session-Token-Refresh reproduzierbar testen, Error-Paths validieren
+   - Target: 2026-05-10
+
+6. 🔵 **Epic 1 Final Test & Stabilisierung**
+   - Scope: Token-Refresh reproduzierbar testen, Error-Paths validieren
    - Owner: QA / DEV
-   - Target: 2026-03-30
+   - Target: 2026-05-10
 
 ---
 
@@ -153,6 +159,7 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 | Datum | Ereignis |
 |-------|----------|
+| 2026-04-27 | Session-Sicherheit: `cookie-session` durch server-seitige In-Memory-Session (Node `crypto`) ersetzt. Tokens verlassen den Server nicht mehr. Logout via `session.destroy()` korrigiert. Neue Stamp-Daten und ELIN-Logo committed. |
 | 2026-03-16 | Meilenstein `milestone-2026-03-16-tablet-ui-readme`: Tablet UI Phase 1 + Dokumentation (README, Roadmap, Epics) abgeschlossen |
 | 2026-03-12 | Phase 1 Tablet UI Fixes merged (Sidebar, Panel-Drag, Media-Queries angepasst) |
 | 2026-03-10 | Pre-Test und zentrale Stamp-Speicherung stabilisiert |
@@ -162,5 +169,5 @@ Der ELIN Viewer befindet sich in der **NOW-Phase** mit fokussierter Entwicklung 
 
 ## Nächste Review
 
-- **Nächstes Planning**: 2026-03-30
+- **Nächstes Planning**: 2026-05-10
 - **Nächster Meilenstein Target**: 2026-05-xx (Release 2 mit PDF + Versionierung)

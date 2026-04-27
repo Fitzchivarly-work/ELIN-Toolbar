@@ -8,8 +8,7 @@ router.get('/api/auth/login', function (req, res) {
 });
 
 router.get('/api/auth/logout', function (req, res) {
-    req.session = null;
-    res.redirect('/');
+    req.session.destroy(() => res.redirect('/'));
 });
 
 router.get('/api/auth/callback', authCallbackMiddleware, function (req, res) {
